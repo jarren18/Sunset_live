@@ -1,0 +1,14 @@
+{
+  "name": "sunset-live",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "npm run build && wrangler d1 migrations apply DB --local && wrangler dev",
+    "test": "npm run build && node --test --test-concurrency=1 test/*.test.mjs",
+    "deploy": "npm run build && wrangler d1 migrations apply DB --remote && wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  }
+}

@@ -1,0 +1,222 @@
+// Sunset Live sync API. Static app files are served by the assets binding; only /api/* reaches this code.
+// All writes for one request run in a single D1 batch (one transaction).
+
+const TEXT = { name: 200, artist: 200, key: 40, bpm: 40, lead: 200, note: 2000, lyrics: 50000 }
+const COLUMN = { key: 'music_key', on: 'enabled' }
+const FLAGS = ['on', 'ask', 'draw', 'manual']
+const FIELDS = ['name', 'cat', 'artist', 'key', 'bpm', 'lead', 'note', 'lyrics', 'lines', ...FLAGS]
+const UID = /^[A-Za-z0-9-]{8,64}$/
+const MAX_CHANGES = 100
+const PULL_LIMIT = 100
+const KEEP_SNAPSHOTS = 20
+
+const cors = {
+  'Access-Control-Allow-Origin': '*', // saved HTML copies run from file:// (origin "null"); auth is a bearer key, not cookies
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'content-type, authorization',
+  'Access-Control-Max-Age': '86400',
+}
+const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { ...cors, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } })
+class HttpError extends Error { constructor(status, code) { super(code); this.status = status } }
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url)
+    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req)
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
+    try {
+      if (url.pathname === '/api/health' && req.method === 'GET') {
+        await env.DB.prepare('SELECT 1').first()
+        return json({ ok: true })
+      }
+      if (req.method !== 'POST') throw new HttpError(405, 'method')
+      if (+req.headers.get('content-length') > 2_000_000) throw new HttpError(413, 'too_large')
+      const body = await req.json().catch(() => { throw new HttpError(400, 'bad_json') })
+      if (url.pathname === '/api/libraries') return json(await createLibrary(env, body))
+      if (url.pathname === '/api/sync') return json(await sync(env, await authorize(env, req, body), body))
+      throw new HttpError(404, 'not_found')
+    } catch (e) {
+      if (e instanceof HttpError) return json({ error: e.message }, e.status)
+      console.error(e)
+      // D1 daily-limit and transient errors: the client keeps its outbox and retries later.
+      return json({ error: 'unavailable' }, 503)
+    }
+  },
+}
+
+async function sha256(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('')
+}
+
+async function authorize(env, req, body) {
+  const key = (req.headers.get('authorization') || '').replace(/^Bearer /, '')
+  if (typeof body.lib !== 'string' || !key) throw new HttpError(401, 'unauthorized')
+  const lib = await env.DB.prepare('SELECT id, key_hash, name, seq, clock FROM libraries WHERE id = ?').bind(body.lib).first()
+  const given = new TextEncoder().encode(await sha256(key))
+  const want = new TextEncoder().encode(lib?.key_hash || '0'.repeat(64))
+  if (!crypto.subtle.timingSafeEqual(given, want) || !lib) throw new HttpError(401, 'unauthorized')
+  return lib
+}
+
+async function createLibrary(env, body) {
+  const bytes = crypto.getRandomValues(new Uint8Array(32))
+  const key = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  const now = Date.now()
+  const lib = { id: crypto.randomUUID(), name: cleanName(body.name) ?? '', seq: 1, clock: 0 }
+  await env.DB.prepare('INSERT INTO libraries (id, key_hash, name, seq, clock, created_at, updated_at) VALUES (?, ?, ?, 1, 0, ?, ?)')
+    .bind(lib.id, await sha256(key), lib.name, now, now).run()
+  const songs = Array.isArray(body.songs) ? body.songs.slice(0, MAX_CHANGES) : []
+  const result = await sync(env, lib, { cursor: '0:', changes: songs.map(s => ({ ...s, base: 0 })) })
+  return { ...result, id: lib.id, key }
+}
+
+function cleanName(name) {
+  return typeof name === 'string' && name.length <= TEXT.name ? name : undefined
+}
+
+// Returns a validated change, or a string explaining why it was rejected.
+function validate(c) {
+  if (!c || typeof c.uid !== 'string' || !UID.test(c.uid)) return 'uid'
+  if (!Number.isSafeInteger(c.base) || c.base < 0) return 'base'
+  if (c.del) return c.base > 0 ? { uid: c.uid, base: c.base, del: 1 } : 'base'
+  const out = { uid: c.uid, base: c.base, no: Number.isSafeInteger(c.no) && c.no > 0 && c.no < 1e6 ? c.no : 0 }
+  for (const k in TEXT) {
+    if (typeof c[k] !== 'string' || c[k].length > TEXT[k]) return k
+    out[COLUMN[k] || k] = c[k]
+  }
+  if (!out.name.trim()) return 'name'
+  if (!Number.isInteger(c.cat) || c.cat < 0 || c.cat > 5) return 'cat'
+  if (![2, 3, 4].includes(c.lines)) return 'lines'
+  out.cat = c.cat
+  out.lines = c.lines
+  for (const k of FLAGS) {
+    if (typeof c[k] !== 'boolean') return k
+    out[COLUMN[k] || k] = c[k] ? 1 : 0
+  }
+  return out
+}
+
+function parseCursor(cursor) {
+  const m = /^(\d{1,15}):([A-Za-z0-9-]{0,64})$/.exec(typeof cursor === 'string' ? cursor : '')
+  return m ? [+m[1], m[2]] : [0, '']
+}
+
+export function toSong(r) {
+  const s = { uid: r.uid, no: r.no, version: r.version, deleted: !!r.deleted }
+  for (const k of FIELDS) s[k] = r[COLUMN[k] || k]
+  for (const k of FLAGS) s[k] = !!s[k]
+  return s
+}
+
+const SONG_COLS = 'name, cat, artist, music_key, bpm, lead, note, lyrics, lines, enabled, ask, draw, manual'
+const fromJson = SONG_COLS.split(', ').map(c => `json_extract(value, '$.${c}')`).join(', ')
+
+async function sync(env, lib, body) {
+  const changes = Array.isArray(body.changes) ? body.changes : []
+  if (changes.length > MAX_CHANGES) throw new HttpError(413, 'too_many_changes')
+  const rejected = [], valid = [], seen = new Set()
+  for (const c of changes) {
+    const v = validate(c)
+    if (typeof v === 'string' || seen.has(v.uid)) rejected.push({ uid: c?.uid, reason: typeof v === 'string' ? v : 'duplicate' })
+    else { valid.push(v); seen.add(v.uid) }
+  }
+  const name = cleanName(body.name)
+  let clock = null
+  const applied = [], conflicts = []
+
+  if (valid.length || (name !== undefined && name !== lib.name)) {
+    for (let attempt = 0; ; attempt++) {
+      try { clock = await write(env, lib, valid, name, attempt === 0); break }
+      catch (e) {
+        // A concurrent request took a song number between our read and our write: recompute and retry.
+        if (attempt < 3 && /UNIQUE/i.test(String(e?.message || e))) continue
+        throw e
+      }
+    }
+    if (valid.length) {
+      const { results } = await env.DB.prepare('SELECT * FROM songs WHERE library_id = ? AND uid IN (SELECT value FROM json_each(?))')
+        .bind(lib.id, JSON.stringify(valid.map(c => c.uid))).all()
+      const rows = new Map(results.map(r => [r.uid, r]))
+      for (const c of valid) {
+        const r = rows.get(c.uid)
+        if (r && r.clock === clock) applied.push({ uid: r.uid, version: r.version, no: r.no })
+        else if (r) conflicts.push(toSong(r))
+        else rejected.push({ uid: c.uid, reason: 'missing' }) // delete or update of a song the server never had
+      }
+    }
+  }
+
+  const [pc, pu] = parseCursor(body.cursor)
+  const { results: pulled } = await env.DB.prepare(
+    'SELECT * FROM songs WHERE library_id = ?1 AND (clock > ?2 OR (clock = ?2 AND uid > ?3)) ORDER BY clock, uid LIMIT ?4'
+  ).bind(lib.id, pc, pu, PULL_LIMIT).all()
+  const info = await env.DB.prepare('SELECT name, seq, clock FROM libraries WHERE id = ?').bind(lib.id).first()
+  const last = pulled[pulled.length - 1]
+  return {
+    cursor: last ? `${last.clock}:${last.uid}` : `${pc}:${pu}`,
+    more: pulled.length === PULL_LIMIT,
+    lib: info,
+    applied, conflicts, rejected,
+    rows: pulled.map(toSong),
+  }
+}
+
+// Applies validated changes in one transaction and returns this request's clock value.
+// freeDeleted: let new songs reuse numbers of songs deleted in this same request (JSON re-import keeps 编号).
+// Retries pass false, in case one of those deletes turned out to be a conflict.
+async function write(env, lib, changes, name, freeDeleted) {
+  const db = env.DB, now = Date.now()
+  const updates = changes.filter(c => c.base > 0 && !c.del)
+  const deletes = changes.filter(c => c.del)
+  let inserts = changes.filter(c => c.base === 0)
+
+  if (inserts.length) {
+    const { results: taken } = await db.prepare('SELECT uid FROM songs WHERE library_id = ? AND uid IN (SELECT value FROM json_each(?))')
+      .bind(lib.id, JSON.stringify(inserts.map(c => c.uid))).all()
+    const exists = new Set(taken.map(r => r.uid)) // reported back as conflicts
+    inserts = inserts.filter(c => !exists.has(c.uid))
+    const freed = new Set(freeDeleted ? deletes.map(c => c.uid) : [])
+    const { results: alive } = await db.prepare('SELECT uid, no FROM songs WHERE library_id = ? AND deleted = 0').bind(lib.id).all()
+    const nos = alive.filter(r => !freed.has(r.uid))
+    const used = new Set(nos.map(r => r.no))
+    let next = Math.max(lib.seq, ...nos.map(r => r.no + 1), 1)
+    for (const c of inserts) {
+      if (!c.no || used.has(c.no)) c.no = next
+      used.add(c.no)
+      next = Math.max(next, c.no + 1)
+    }
+  }
+
+  const clockNow = '(SELECT clock FROM libraries WHERE id = ?1)'
+  const stmts = [db.prepare('UPDATE libraries SET clock = clock + 1, updated_at = ?2, name = COALESCE(?3, name) WHERE id = ?1 RETURNING clock')
+    .bind(lib.id, now, name ?? null)]
+  if (deletes.length >= 10) {
+    const obj = SONG_COLS.split(', ').map(c => `'${c}', ${c}`).join(', ')
+    stmts.push(db.prepare(`INSERT INTO snapshots (library_id, clock, data, created_at)
+      SELECT ?1, ${clockNow}, json_group_array(json_object('uid', uid, 'no', no, ${obj})), ?2 FROM songs WHERE library_id = ?1 AND deleted = 0`).bind(lib.id, now))
+    stmts.push(db.prepare(`DELETE FROM snapshots WHERE library_id = ?1 AND rowid NOT IN
+      (SELECT rowid FROM snapshots WHERE library_id = ?1 ORDER BY clock DESC LIMIT ${KEEP_SNAPSHOTS})`).bind(lib.id))
+  }
+  if (updates.length) {
+    const set = SONG_COLS.split(', ').map(c => `${c} = c.${c}`).join(', ')
+    stmts.push(db.prepare(`UPDATE songs SET ${set}, version = songs.version + 1, clock = ${clockNow}, updated_at = ?2
+      FROM (SELECT json_extract(value, '$.uid') AS uid, json_extract(value, '$.base') AS base, ${SONG_COLS.split(', ').map(c => `json_extract(value, '$.${c}') AS ${c}`).join(', ')} FROM json_each(?3)) AS c
+      WHERE songs.library_id = ?1 AND songs.uid = c.uid AND songs.version = c.base AND songs.deleted = 0`)
+      .bind(lib.id, now, JSON.stringify(updates)))
+  }
+  if (deletes.length) {
+    stmts.push(db.prepare(`UPDATE songs SET deleted = 1, version = version + 1, clock = ${clockNow}, updated_at = ?2
+      WHERE library_id = ?1 AND deleted = 0 AND EXISTS (SELECT 1 FROM json_each(?3) j
+        WHERE json_extract(j.value, '$.uid') = songs.uid AND json_extract(j.value, '$.base') = songs.version)`)
+      .bind(lib.id, now, JSON.stringify(deletes)))
+  }
+  if (inserts.length) {
+    stmts.push(db.prepare(`INSERT INTO songs (library_id, uid, no, ${SONG_COLS}, version, clock, deleted, updated_at)
+      SELECT ?1, json_extract(value, '$.uid'), json_extract(value, '$.no'), ${fromJson}, 1, ${clockNow}, 0, ?2 FROM json_each(?3) WHERE true
+      ON CONFLICT (library_id, uid) DO NOTHING`).bind(lib.id, now, JSON.stringify(inserts)))
+    stmts.push(db.prepare('UPDATE libraries SET seq = MAX(seq, (SELECT IFNULL(MAX(no), 0) + 1 FROM songs WHERE library_id = ?1)) WHERE id = ?1').bind(lib.id))
+  }
+  const results = await db.batch(stmts)
+  return results[0].results[0].clock
+}
