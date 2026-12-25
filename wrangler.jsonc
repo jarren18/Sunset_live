@@ -16,5 +16,8 @@
       "migrations_dir": "migrations"
     }
   ],
+  // One LibraryHub per library pushes "something changed" to open devices (SQLite-backed: available on the free plan)
+  "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "LibraryHub" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LibraryHub"] }],
   "observability": { "enabled": true }
 }

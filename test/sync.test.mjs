@@ -99,17 +99,28 @@ test('pull paginates and bulk delete takes a snapshot', async () => {
 
 const html = readFileSync('Sunset-Live-v4.html', 'utf8')
 const src = /<script id="syncsrc">([\s\S]*?)<\/script>/.exec(html)[1]
-// The engine polls with setInterval; unref it so the test process can exit.
-const { songHash, syncEngine } = new Function('setInterval', src + '\nreturn { songHash, syncEngine }')((f, ms) => setInterval(f, ms).unref())
+// Timers are unref'd and sockets tracked so the test process can exit. `build(undefined)` is an engine without WebSocket (polling only).
+const sockets = new Set()
+class TrackedSocket extends WebSocket { constructor(...a) { super(...a); sockets.add(this) } }
+const unref = t => (t.unref(), t)
+const build = WS => new Function('setInterval', 'setTimeout', 'WebSocket', src + '\nreturn { songHash, syncEngine }')(
+  (f, ms) => unref(setInterval(f, ms)), (f, ms) => unref(setTimeout(f, ms)), WS)
+const { songHash, syncEngine } = build(TrackedSocket)
+const pollingOnly = build(undefined).syncEngine
+after(() => sockets.forEach(ws => ws.close()))
+// Counts the engines' /api/sync requests.
+let syncCalls = 0
+const realFetch = globalThis.fetch
+globalThis.fetch = (url, opts) => { if (String(url).endsWith('/api/sync')) syncCalls++; return realFetch(url, opts) }
 const FIELDS = ['name', 'cat', 'artist', 'key', 'bpm', 'lead', 'note', 'lyrics', 'lines', 'on', 'ask', 'draw', 'manual']
 
 // Mirrors applyRemote() in the page, minus the DOM.
-function device(name, songs, cloud = null, fileSongs = []) {
+function device(name, songs, cloud = null, fileSongs = [], engine = syncEngine) {
   const d = { name, db: { name: '营会', seq: Math.max(1, ...songs.map(s => s.id + 1)), songs: structuredClone(songs) }, status: '', cloud, copies: [], sync: null }
   const nextNo = () => Math.max(d.db.seq, ...d.db.songs.map(x => x.id + 1))
   const move = (s, no) => { if (s.id === no) return; const c = d.db.songs.find(x => x !== s && x.id === no); if (c) move(c, nextNo()); s.id = no; d.db.seq = Math.max(d.db.seq, no + 1) }
   const eng = { postMessage: m => setTimeout(() => onmsg(m)) }
-  syncEngine(eng)
+  engine(eng)
   const send = m => setTimeout(() => eng.onmessage({ data: structuredClone(m) }))
   const local = () => ({ name: d.db.name, songs: d.db.songs })
   function onmsg(m) {
@@ -125,8 +136,9 @@ function device(name, songs, cloud = null, fileSongs = []) {
       if ((s ? songHash(s) : null) !== o.expect) continue
       if (o.rekey) { s.uid = 'rk-' + Math.random().toString(36).slice(2, 12); ok.push(o.uid); continue }
       const r = o.row, f = {}; for (const k of FIELDS) f[k] = r[k]
+      if (o.adopt) s.uid = r.uid
       if (r.deleted) { if (s) d.db.songs = d.db.songs.filter(x => x !== s) }
-      else if (s) { Object.assign(s, f); move(s, r.no) }
+      else if (s) { if (!o.mine) Object.assign(s, f); move(s, r.no) }
       else { const c = d.db.songs.find(x => x.id === r.no); if (c) move(c, nextNo()); d.db.songs.push({ ...base, ...f, id: r.no, uid: r.uid }) }
       if (o.copy) { const c = { ...base, ...o.copy, name: o.copy.name + '（副本）', uid: 'cp-' + Math.random().toString(36).slice(2, 12), id: nextNo() }; d.db.songs.push(c); d.copies.push(c.name) }
       ok.push(o.uid)
@@ -190,4 +202,62 @@ test('two devices: share by file, edit lyrics, conflicts keep both, delete vs ed
   await settle([A, B]); await settle([A, B])
   assert.deepEqual(view(B), view(A))
   assert.ok(A.db.songs.some(s => s.name === '歌3' && s.lyrics === '保留我'))
+})
+
+test('devices opening the site fresh all join the one shared library without duplicates', async () => {
+  // The library from the previous test is the site library. C, D and E start from the same built-in songs, with their own ids.
+  const own = (prefix, list) => list.map((x, i) => ({ ...base, cat: 0, id: i + 1, uid: `${prefix}-own-${i}`, ...x }))
+  const origin = [{ name: '歌1' }, { name: '歌2' }, { name: '歌3' }]
+  const C = device('C', [...own('c', origin), { ...base, cat: 0, id: 4, uid: 'c-own-new', name: 'C 自己的歌', lyrics: '只有 C 有' }], null, own('c', origin))
+  const D = device('D', own('d', [{ name: '歌1' }, { name: '歌2' }, { name: '歌3', lyrics: 'D 改的' }]), null, own('d', origin))
+  const E = device('E', own('e', [{ name: 'A 新歌', lyrics: 'E 的歌词' }]), null, own('e', [{ name: 'A 新歌' }]))
+  const A = device('A', [], null)
+  for (const d of [A, C, D, E]) d.start()
+  await settle([A, C, D, E], 60000); await settle([A, C, D, E], 60000)
+
+  const lib = A.cloud.lib
+  for (const d of [C, D, E]) assert.equal(d.cloud.lib, lib, d.name + ' joined the site library')
+  const names = A.db.songs.map(s => s.name)
+  for (const n of ['歌1', '歌2', '歌3', 'A 新歌']) assert.equal(names.filter(x => x === n).length, 1, n + ' appears once')
+  assert.ok(A.db.songs.some(s => s.name === 'C 自己的歌' && s.lyrics === '只有 C 有'), 'a song saved only on C reaches everyone')
+  assert.ok(A.db.songs.some(s => s.name === '歌1' && s.lyrics === '第一句\n第二句'), 'untouched songs take the library version')
+  assert.ok(A.db.songs.some(s => s.name === '歌3（副本）' && s.lyrics === 'D 改的'), 'edited on both sides: the local edit is kept as a copy')
+  assert.ok(A.db.songs.some(s => s.name === 'A 新歌' && s.lyrics === 'E 的歌词'), 'edited only on this device: the edit wins')
+  assert.ok(!names.includes('A 新歌（副本）'))
+  const ids = A.db.songs.map(s => s.id)
+  assert.equal(new Set(ids).size, ids.length, 'song numbers are unique')
+
+  // A save on one device shows up on the others by polling alone, within 15 seconds.
+  const t0 = Date.now()
+  C.edit(db => { db.songs.find(s => s.name === '歌2').lyrics = '十五秒内' })
+  while (!(A.db.songs.some(s => s.lyrics === '十五秒内') && E.db.songs.some(s => s.lyrics === '十五秒内'))) {
+    assert.ok(Date.now() - t0 < 15000, 'other devices updated within 15 s')
+    await new Promise(r => setTimeout(r, 200))
+  }
+})
+
+test('live: a save reaches other devices in about a second, and idle devices make no requests', async () => {
+  const P = device('P', []), Q = device('Q', []), R = device('R', [], null, [], pollingOnly)
+  for (const d of [P, Q, R]) d.start()
+  await settle([P, Q, R], 60000)
+  await new Promise(r => setTimeout(r, 2000)) // sockets open
+
+  // Idle: with the live connection open, nobody polls (R, without one, keeps polling every 10 s).
+  const before = syncCalls
+  await new Promise(r => setTimeout(r, 12000))
+  assert.ok(syncCalls - before <= 2, `idle requests in 12 s: ${syncCalls - before} (only R's polls expected)`)
+
+  const t0 = Date.now()
+  P.edit(db => { db.songs.find(s => s.name === '歌1').lyrics = '马上看到' })
+  const has = d => d.db.songs.some(s => s.lyrics === '马上看到')
+  while (!has(Q)) {
+    assert.ok(Date.now() - t0 < 3000, 'Q got the edit within 3 s')
+    await new Promise(r => setTimeout(r, 50))
+  }
+  const live = Date.now() - t0
+  while (!has(R)) {
+    assert.ok(Date.now() - t0 < 15000, 'R, polling only, got the edit within 15 s')
+    await new Promise(r => setTimeout(r, 200))
+  }
+  console.log(`# live delivery ${live} ms, polling-only delivery ${Date.now() - t0} ms`)
 })

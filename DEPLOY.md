@@ -1,7 +1,7 @@
 # Sunset Live on Cloudflare
 
-The app is still the single file `Sunset-Live-v4.html`. A Cloudflare Worker serves it and stores songs and lyrics in D1.
-Shows never depend on the cloud: every device saves locally first and syncs in the background.
+The app is still the single file `Sunset-Live-v4.html`. A Cloudflare Worker serves it, and songs and lyrics are saved in the D1 database.
+Each device also keeps a copy so a show keeps running without internet; changes made offline are sent when the connection returns.
 
 Cloudflare deploys the site itself whenever `main` changes on GitHub (Workers Builds).
 GitHub Actions only runs the tests and the optional nightly backup.
@@ -66,12 +66,9 @@ Setup takes about 20 minutes, almost all of it in the browser.
      ```
      Your edit should be there.
 
-9. **Optional: make the repo's HTML file sync when opened from disk.** In `Sunset-Live-v4.html`, set:
-   ```js
-   const CLOUD_API='https://sunset-live.jarren.workers.dev'
-   ```
-   Push it to `main`.
-   Skip this if people only use the website or files saved with 保存 HTML, because those already carry the URL.
+9. **Site address for the file opened from disk.** `CLOUD_API` in `Sunset-Live-v4.html` is set to `https://sunset-live.sunset-live.workers.dev`,
+   so the repo file opened straight from disk also saves to the database. If the site address ever changes, update it and push to `main`.
+   The website itself always uses its own address.
 
 ## Part D — Nightly backups (optional, recommended)
 
@@ -101,14 +98,23 @@ Without this step, the only backup is D1 Time Travel, which covers 7 days.
 
 ## How sharing works
 
-- Every browser that opens the site URL for the first time creates its **own new library**. The same happens for a file with `CLOUD_API` set.
-- To put everyone on the same song list:
-  1. On your main device, open the site and click **保存 HTML**. The saved file contains that library's key.
-  2. Send that saved file to your teammates.
-  3. They open the file. It joins the same library and keeps syncing.
-- The `●` on 保存 HTML means the file on disk does not have the current data or library key yet. Save again before sending it.
-- Anyone with the file can edit the library, so share it only with your team.
-- To cut off a leaked file, the library needs a new key (not automated yet).
+- **Everyone who uses the site shares one song list, saved in the database.** The first device that ever opens the site creates it; every other device joins it.
+  The repo file opened from disk joins the same list. The app no longer saves songs into HTML files (the 保存 HTML button is gone).
+  Songs built into the HTML are only the starting list for the very first device, or for a device opened offline for the first time.
+- **When a song is saved**, it is stored on that device at once and reaches the cloud within about half a second.
+  Other open devices get it in about 1 second over a live connection (a Cloudflare Durable Object), even if their window is in the background.
+  If a device's live connection drops (for example a venue network that blocks WebSockets), it checks every 10 seconds until it reconnects.
+  During a show, a device applies it right after the current transition ends. The LED keeps showing the current song as it was until the next GO.
+- **Cost while nobody edits:** almost nothing. Open devices send no requests and read nothing from the database; each one checks once every 30 minutes as a safety net.
+- **Joining with songs already on the device** (for example a device that synced to its own list before this change):
+  - Songs the list already has are merged, not duplicated. Matching is by content first, then by name.
+  - Untouched songs take the list's version.
+  - Songs edited only on this device keep the edit, and it is sent to everyone.
+  - Songs edited both here and in the list: the list's version stays, and this device's version is saved as `歌名（副本）`.
+  - Songs that exist only on this device are added to the list.
+- **Anyone who can open the site URL can edit the list.** To limit it to your team, turn on Cloudflare Access (free for up to 50 people):
+  worker → **Settings → Domains & Routes → workers.dev → Enable Cloudflare Access**, then allow your team's email addresses.
+  Everyone then signs in with an emailed code. The file opened from disk can no longer sync, because it cannot sign in.
 
 ## Sync status (top bar, next to 本机已保存)
 
@@ -118,7 +124,7 @@ Without this step, the only backup is D1 Time Travel, which covers 7 days.
 | 云端同步中 | Sending or receiving changes |
 | 离线 · N 项待同步 | No connection; N changes queued, sent automatically later |
 | 云端离线 | No connection, nothing queued |
-| 云端密钥无效 | The library key in this file was rejected |
+| 云端密钥无效 | The server rejected this device's library key |
 | · N 首未同步 | N songs the server refused (for example lyrics over 50,000 characters) |
 
 ## Conflicts
@@ -136,7 +142,7 @@ Without this step, the only backup is D1 Time Travel, which covers 7 days.
 | Build fails on the worker name | The worker name in the dashboard must be `sunset-live` |
 | Build or backup says "Authentication error" | The token is missing **Account · D1 · Edit** (step 7 for builds, step 11 for backups) |
 | Top bar shows **云端离线** | The network is down, or the site URL is wrong; check `/api/health` |
-| Top bar shows **云端密钥无效** | The file's library no longer exists (for example, the database was recreated); save a fresh file from a working device |
+| Top bar shows **云端密钥无效** | The library no longer exists (for example, the database was recreated); reload the page so it joins the current one |
 
 ## Local development
 

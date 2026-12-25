@@ -1,5 +1,8 @@
 // Sunset Live sync API. Static app files are served by the assets binding; only /api/* reaches this code.
 // All writes for one request run in a single D1 batch (one transaction).
+// Live updates: each open device keeps a WebSocket to its library's LibraryHub. After a write, the hub tells the
+// other devices the new clock, and only then do they pull. Idle devices make no requests and read nothing.
+import { DurableObject } from 'cloudflare:workers'
 
 const TEXT = { name: 200, artist: 200, key: 40, bpm: 40, lead: 200, note: 2000, lyrics: 50000 }
 const COLUMN = { key: 'music_key', on: 'enabled' }
@@ -20,7 +23,7 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), { status
 class HttpError extends Error { constructor(status, code) { super(code); this.status = status } }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url)
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req)
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
@@ -29,11 +32,18 @@ export default {
         await env.DB.prepare('SELECT 1').first()
         return json({ ok: true })
       }
+      if (url.pathname === '/api/live') return await live(env, req, url)
       if (req.method !== 'POST') throw new HttpError(405, 'method')
       if (+req.headers.get('content-length') > 2_000_000) throw new HttpError(413, 'too_large')
       const body = await req.json().catch(() => { throw new HttpError(400, 'bad_json') })
+      if (url.pathname === '/api/site') return json(await siteLibrary(env, body))
       if (url.pathname === '/api/libraries') return json(await createLibrary(env, body))
-      if (url.pathname === '/api/sync') return json(await sync(env, await authorize(env, req, body), body))
+      if (url.pathname === '/api/sync') {
+        const lib = await authorize(env, req, body)
+        const result = await sync(env, lib, body)
+        if (result.lib.clock !== lib.clock) ctx.waitUntil(notify(env, lib.id, result.lib.clock, body.dev))
+        return json(result)
+      }
       throw new HttpError(404, 'not_found')
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message }, e.status)
@@ -59,16 +69,39 @@ async function authorize(env, req, body) {
   return lib
 }
 
-async function createLibrary(env, body) {
+function newKey() {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
-  const key = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-  const now = Date.now()
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function seed(env, lib, key, body) {
+  const songs = Array.isArray(body.songs) ? body.songs.slice(0, MAX_CHANGES) : []
+  return sync(env, lib, { cursor: '0:', changes: songs.map(s => ({ ...s, base: 0 })) }).then(result => ({ ...result, id: lib.id, key }))
+}
+
+async function createLibrary(env, body) {
+  const key = newKey(), now = Date.now()
   const lib = { id: crypto.randomUUID(), name: cleanName(body.name) ?? '', seq: 1, clock: 0 }
   await env.DB.prepare('INSERT INTO libraries (id, key_hash, name, seq, clock, created_at, updated_at) VALUES (?, ?, ?, 1, 0, ?, ?)')
     .bind(lib.id, await sha256(key), lib.name, now, now).run()
-  const songs = Array.isArray(body.songs) ? body.songs.slice(0, MAX_CHANGES) : []
-  const result = await sync(env, lib, { cursor: '0:', changes: songs.map(s => ({ ...s, base: 0 })) })
-  return { ...result, id: lib.id, key }
+  return seed(env, lib, key, body)
+}
+
+// The library every device on this site shares. {} returns it ({ id: null } if none yet);
+// { create: 1, name, songs } creates it from the first device's songs, or returns the existing one if another device won the race.
+async function siteLibrary(env, body) {
+  const find = () => env.DB.prepare('SELECT library_id AS id, key FROM site WHERE id = 1').first()
+  const found = await find()
+  if (found || !body.create) return found || { id: null }
+  const key = newKey(), now = Date.now()
+  const lib = { id: crypto.randomUUID(), name: cleanName(body.name) ?? '', seq: 1, clock: 0 }
+  const [claimed] = await env.DB.batch([
+    env.DB.prepare('INSERT INTO site (id, library_id, key) VALUES (1, ?, ?) ON CONFLICT DO NOTHING').bind(lib.id, key),
+    env.DB.prepare(`INSERT INTO libraries (id, key_hash, name, seq, clock, created_at, updated_at)
+      SELECT ?1, ?2, ?3, 1, 0, ?4, ?4 WHERE EXISTS (SELECT 1 FROM site WHERE id = 1 AND library_id = ?1)`).bind(lib.id, await sha256(key), lib.name, now),
+  ])
+  if (!claimed.meta.changes) return find()
+  return seed(env, lib, key, body)
 }
 
 function cleanName(name) {
@@ -219,4 +252,51 @@ async function write(env, lib, changes, name, freeDeleted) {
   }
   const results = await db.batch(stmts)
   return results[0].results[0].clock
+}
+
+// The socket carries no song data, only "the library is now at clock N", so it needs the library id but not its key
+// (browsers cannot send headers on a WebSocket, and keys do not belong in URLs). One row read per connection.
+async function live(env, req, url) {
+  if (req.headers.get('upgrade') !== 'websocket') throw new HttpError(426, 'websocket')
+  const lib = url.searchParams.get('lib') || ''
+  if (!/^[0-9a-f-]{36}$/.test(lib) || !await env.DB.prepare('SELECT 1 FROM libraries WHERE id = ?').bind(lib).first()) throw new HttpError(404, 'not_found')
+  return env.HUB.get(env.HUB.idFromName(lib)).fetch(req)
+}
+
+function notify(env, lib, clock, dev) {
+  return env.HUB.get(env.HUB.idFromName(lib))
+    .fetch('https://hub/notify', { method: 'POST', body: JSON.stringify({ clock, dev: typeof dev === 'string' ? dev : '' }) })
+    .catch(e => console.error('notify', e)) // devices still catch up when they reconnect or poll
+}
+
+// One per library. Uses the hibernation API: while nobody edits, the object sleeps and costs nothing,
+// and "ping" is answered by the runtime without waking it.
+export class LibraryHub extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env)
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
+  }
+
+  async fetch(req) {
+    const url = new URL(req.url)
+    if (url.pathname === '/notify') {
+      const { clock, dev } = await req.json()
+      const msg = JSON.stringify({ clock })
+      for (const ws of this.ctx.getWebSockets()) {
+        if (ws.deserializeAttachment()?.dev === dev && dev) continue // the device that saved already has it
+        try { ws.send(msg) } catch {}
+      }
+      return new Response(null, { status: 204 })
+    }
+    const [client, server] = Object.values(new WebSocketPair())
+    this.ctx.acceptWebSocket(server)
+    server.serializeAttachment({ dev: (url.searchParams.get('dev') || '').slice(0, 32) })
+    return new Response(null, { status: 101, webSocket: client })
+  }
+
+  webSocketMessage() {} // devices send nothing except auto-answered pings
+
+  webSocketClose(ws) {
+    try { ws.close(1000, 'closed') } catch {}
+  }
 }
