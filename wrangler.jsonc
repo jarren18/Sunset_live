@@ -10,7 +10,7 @@
       "binding": "DB",
       "database_name": "sunset-live",
       // Replace with the id printed by: npx wrangler d1 create sunset-live --location apac
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "707353b0-1aec-4c0a-b2fe-b8cab100159f",
       "migrations_dir": "migrations"
     }
   ],
