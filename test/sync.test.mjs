@@ -10,6 +10,7 @@ import { join } from 'node:path'
 const PORT = 8799, API = `http://127.0.0.1:${PORT}`
 const state = mkdtempSync(join(tmpdir(), 'sunset-d1-'))
 let dev
+const DB_ID = /"database_id":\s*"([^"]+)"/.exec(readFileSync('wrangler.jsonc', 'utf8'))[1]
 
 before(async () => {
   execSync(`npx wrangler d1 migrations apply DB --local --persist-to "${state}"`, { stdio: 'ignore', shell: true })
@@ -87,7 +88,7 @@ test('pull paginates and bulk delete takes a snapshot', async () => {
   const r = await post('/api/sync', { lib: c.id, cursor, changes: dels }, c.key)
   assert.equal(r.body.applied.length, 12)
   // Query through the running dev server (wrangler's local explorer) rather than reading the SQLite file from another process.
-  const q = await fetch(API + '/cdn-cgi/local/explorer/api/d1/database/00000000-0000-0000-0000-000000000000/raw', {
+  const q = await fetch(API + `/cdn-cgi/local/explorer/api/d1/database/${DB_ID}/raw`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ sql: `SELECT json_array_length(data) AS n FROM snapshots WHERE library_id = '${c.id}'` }),
   }).then(r => r.json())
