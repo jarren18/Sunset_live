@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sunset-live",
+  "main": "worker/index.js",
+  // Wrangler runs this before deploy, preview and dev, so dist/ always exists
+  "build": { "command": "node scripts/build.mjs" },
+  "compatibility_date": "2026-12-01",
+  // dist/index.html is Sunset-Live-v4.html, copied by scripts/build.mjs
+  "assets": { "directory": "./dist", "binding": "ASSETS" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "sunset-live",
+      // Replace with the id printed by: npx wrangler d1 create sunset-live --location apac
+      "database_id": "707353b0-1aec-4c0a-b2fe-b8cab100159f",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "observability": { "enabled": true }
+}

@@ -1,0 +1,153 @@
+# Sunset Live on Cloudflare
+
+The app is still the single file `Sunset-Live-v4.html`. A Cloudflare Worker serves it and stores songs and lyrics in D1.
+Shows never depend on the cloud: every device saves locally first and syncs in the background.
+
+Cloudflare deploys the site itself whenever `main` changes on GitHub (Workers Builds).
+GitHub Actions only runs the tests and the optional nightly backup.
+Setup takes about 20 minutes, almost all of it in the browser.
+
+## Part A — Cloudflare account
+
+1. **Sign up.** Go to https://dash.cloudflare.com/sign-up, create a free account and verify your email. No credit card is needed.
+2. **Pick your workers.dev name.** In the dashboard, open **Compute (Workers) → Workers & Pages**.
+   The first time, it asks you to choose a subdomain, for example `jarren`. The site will be at `https://sunset-live.jarren.workers.dev`.
+   Pick carefully: changing it later changes the URL.
+
+## Part B — Database and code
+
+3. **Create the database.** In the dashboard, open **Storage & Databases → D1 → Create database**.
+   - Name: `sunset-live`
+   - Location: **Asia-Pacific**
+
+   Copy the **Database ID** it shows. In `wrangler.jsonc`, replace `00000000-0000-0000-0000-000000000000` with it.
+
+4. **Put the code on `main`.**
+   1. Commit and push the database id.
+   2. On GitHub, open a pull request to `main` and wait for the **Test / test** check to go green.
+   3. Merge.
+
+   Cloudflare builds only `main`. Until the code is merged there, builds fail with "Could not detect a directory containing static files".
+
+## Part C — Connect Cloudflare to GitHub
+
+5. **Connect the repo.** In **Workers & Pages**, choose **Create → Import a repository**.
+   Authorize the Cloudflare GitHub app, then pick `jarren18/Sunset_live`.
+   If the repo is already connected, open the worker's **Settings → Build** instead.
+
+6. **Build settings:**
+
+   | Field | Value |
+   |---|---|
+   | Project / worker name | `sunset-live` (must match `name` in `wrangler.jsonc`) |
+   | Production branch | `main` |
+   | Root directory | `/` |
+   | Build command | leave empty |
+   | Deploy command | `npx wrangler d1 migrations apply DB --remote && npx wrangler deploy` |
+
+   - **Build command:** not needed. `wrangler.jsonc` tells Wrangler to create the `dist/` folder itself before every deploy or preview.
+   - **Deploy command:** it sets up or updates the tables, then deploys. Leave the non-production branch deploy command as Cloudflare set it.
+   - **Dependencies:** Cloudflare installs them by itself, because the repo has `package-lock.json`.
+
+7. **Deploy.** Click **Save and Deploy**, or **Retry build** on the latest build.
+   The build log ends with the site URL, for example `https://sunset-live.jarren.workers.dev`.
+   From then on, every push to `main` deploys automatically, and pull requests get a preview build.
+
+   If the migrations step fails with "Authentication error", the build's API token can't reach D1.
+   Edit the token under **Settings → Build → API token** and add **Account · D1 · Edit**.
+
+8. **Check it's live:**
+   - Open `https://<your-url>/api/health`. It should return a small JSON reply saying it's OK.
+   - Open `https://<your-url>/`. Within a few seconds the top bar should read **本机已保存 · 云端已同步 · 仅预览**.
+   - Edit a song's lyrics and save it.
+   - In the dashboard, open **Storage & Databases → D1 → sunset-live → Console** and run:
+     ```sql
+     SELECT name, substr(lyrics,1,40) FROM songs WHERE deleted=0 LIMIT 5;
+     ```
+     Your edit should be there.
+
+9. **Optional: make the repo's HTML file sync when opened from disk.** In `Sunset-Live-v4.html`, set:
+   ```js
+   const CLOUD_API='https://sunset-live.jarren.workers.dev'
+   ```
+   Push it to `main`.
+   Skip this if people only use the website or files saved with 保存 HTML, because those already carry the URL.
+
+## Part D — Nightly backups (optional, recommended)
+
+Without this step, the only backup is D1 Time Travel, which covers 7 days.
+
+10. **Make the repo private** if it isn't already: GitHub → **Settings → General → Danger Zone → Change visibility**.
+    The backups are stored in the repo's Actions and contain every lyric and the library key hashes.
+
+11. **Create an API token:**
+    1. In the dashboard, go to the profile icon → **My Profile → API Tokens → Create Token → Create Custom Token**.
+    2. Permissions: **Account · D1 · Edit**. Account Resources: Include → your account.
+    3. Click **Continue to summary → Create Token**, then copy the token right away. It's shown only once.
+
+12. **Add the two secrets:** in the repo, go to **Settings → Secrets and variables → Actions → New repository secret**:
+    - `CLOUDFLARE_API_TOKEN` = the token from step 11
+    - `CLOUDFLARE_ACCOUNT_ID` = your Account ID, shown on the right of the **Workers & Pages** overview page
+
+    The backup runs every night at 03:00 Malaysia time. To run it now, open **Actions → Nightly D1 backup → Run workflow**.
+
+## Part E — Uptime alerts
+
+13. Sign up free at https://uptimerobot.com (or Better Stack), then **Add New Monitor**:
+    - Type: **HTTP(s)**
+    - URL: `https://<your-url>/api/health`
+    - Interval: **5 minutes**
+    - Alert contact: your email
+
+## How sharing works
+
+- Every browser that opens the site URL for the first time creates its **own new library**. The same happens for a file with `CLOUD_API` set.
+- To put everyone on the same song list:
+  1. On your main device, open the site and click **保存 HTML**. The saved file contains that library's key.
+  2. Send that saved file to your teammates.
+  3. They open the file. It joins the same library and keeps syncing.
+- The `●` on 保存 HTML means the file on disk does not have the current data or library key yet. Save again before sending it.
+- Anyone with the file can edit the library, so share it only with your team.
+- To cut off a leaked file, the library needs a new key (not automated yet).
+
+## Sync status (top bar, next to 本机已保存)
+
+| Text | Meaning |
+|---|---|
+| 云端已同步 | Everything on this device is in the cloud |
+| 云端同步中 | Sending or receiving changes |
+| 离线 · N 项待同步 | No connection; N changes queued, sent automatically later |
+| 云端离线 | No connection, nothing queued |
+| 云端密钥无效 | The library key in this file was rejected |
+| · N 首未同步 | N songs the server refused (for example lyrics over 50,000 characters) |
+
+## Conflicts
+
+- Two devices edit the same song: both versions survive; the later one is saved as `歌名（副本）`.
+- One device deletes a song another edited: the edit wins and the song comes back.
+- Two devices add songs offline with the same number: one is renumbered and both devices update.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Build says "Could not detect a directory containing static files" | `main` doesn't have the code yet (step 4) |
+| Build says `database_id` is invalid | Step 3: the zeros in `wrangler.jsonc` weren't replaced |
+| Build fails on the worker name | The worker name in the dashboard must be `sunset-live` |
+| Build or backup says "Authentication error" | The token is missing **Account · D1 · Edit** (step 7 for builds, step 11 for backups) |
+| Top bar shows **云端离线** | The network is down, or the site URL is wrong; check `/api/health` |
+| Top bar shows **云端密钥无效** | The file's library no longer exists (for example, the database was recreated); save a fresh file from a working device |
+
+## Local development
+
+1. Install Node.js 20 or newer from https://nodejs.org, then run `npm install`.
+2. `npm run dev` serves the app and API at http://localhost:8787 with a local D1.
+3. `npm test` runs the API tests and a two-device sync simulation against a local Worker.
+
+## Restore
+
+- D1 Time Travel (7 days on the free plan). Run `npx wrangler login` once, then:
+  `npx wrangler d1 time-travel restore sunset-live --timestamp 2026-12-25T10:00:00+08:00`
+- With Part D set up, a SQL dump is stored every night as a GitHub Actions artifact for 30 days.
+  Download it from **Actions → the run → Artifacts**.
+- Before any request that deletes 10 or more songs (for example 导入 JSON), the server stores a snapshot of the library in the `snapshots` table.
