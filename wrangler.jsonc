@@ -3,9 +3,9 @@
   "name": "sunset-live",
   "main": "worker/index.js",
   // Wrangler runs this before deploy, preview and dev, so dist/ always exists
-  "build": { "command": "node scripts/build.mjs" },
+  "build": { "command": "npm run build" },
   "compatibility_date": "2026-12-01",
-  // dist/ is built from Sunset-Live-v4.html by scripts/build.mjs
+  // dist/ is built from app/ by Vite (npm run build)
   "assets": { "directory": "./dist", "binding": "ASSETS" },
   "d1_databases": [
     {

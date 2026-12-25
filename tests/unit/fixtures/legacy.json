@@ -1,0 +1,219 @@
+{
+ "songs": [
+  {
+   "artist": "",
+   "key": "",
+   "bpm": "",
+   "lead": "",
+   "note": "",
+   "lyrics": "",
+   "lines": 2,
+   "on": true,
+   "ask": true,
+   "draw": true,
+   "manual": false,
+   "name": "稻香",
+   "cat": 0
+  },
+  {
+   "artist": "周杰伦",
+   "key": "G",
+   "bpm": "69",
+   "lead": "小明",
+   "note": "慢一点",
+   "lyrics": "[Verse]\n故事的小黄花\n从出生那年就飘着\n童年的荡秋千\n\n【副歌】\n刮风这天 我试过握着你手\n但偏偏 雨渐渐 大到我看你不见",
+   "lines": 3,
+   "on": true,
+   "ask": true,
+   "draw": true,
+   "manual": false,
+   "name": "晴天",
+   "cat": 3
+  },
+  {
+   "artist": "",
+   "key": "",
+   "bpm": "",
+   "lead": "",
+   "note": "",
+   "lyrics": "a\r\nb\r\nc\r\n\r\n[Bridge]\nd",
+   "lines": 2,
+   "on": false,
+   "ask": false,
+   "draw": false,
+   "manual": true,
+   "name": "Mixed <b>&\"'",
+   "cat": 5
+  },
+  {
+   "name": "缺字段"
+  }
+ ],
+ "hashes": [
+  "m4yt8m.1slc52v",
+  "f2aek2.hads5u",
+  "1itbqtr.1q2ek91",
+  "100ncqy.qpeijp"
+ ],
+ "pages": [
+  [],
+  [
+   {
+    "text": "故事的小黄花\n从出生那年就飘着\n童年的荡秋千",
+    "label": "Verse",
+    "part": 1
+   },
+   {
+    "text": "刮风这天 我试过握着你手\n但偏偏 雨渐渐 大到我看你不见",
+    "label": "副歌",
+    "part": 2
+   }
+  ],
+  [
+   {
+    "text": "a\nb\nc",
+    "label": "",
+    "part": 0
+   },
+   {
+    "text": "d",
+    "label": "Bridge",
+    "part": 1
+   }
+  ]
+ ],
+ "views": [
+  {
+   "type": "home"
+  },
+  {
+   "type": "end"
+  },
+  {
+   "type": "title",
+   "s": {
+    "name": "找自己",
+    "artist": "陶喆"
+   }
+  },
+  {
+   "type": "reveal",
+   "s": {
+    "name": "<x>"
+   }
+  },
+  {
+   "type": "lyrics",
+   "text": "第一行\n第二行"
+  },
+  {
+   "type": "menu",
+   "title": "自由点歌　1 / 4",
+   "items": [
+    {
+     "id": 1,
+     "name": "稻香"
+    },
+    {
+     "name": "无编号"
+    }
+   ]
+  },
+  {
+   "type": "menu",
+   "title": "现在是什么心情？　1 / 1",
+   "items": [
+    {
+     "name": "轻松一下"
+    }
+   ]
+  },
+  {
+   "type": "menu",
+   "title": "今天，我们怎么玩？",
+   "items": [
+    {
+     "name": "自由点歌"
+    }
+   ]
+  },
+  {
+   "type": "vote",
+   "items": [
+    {
+     "name": "A歌"
+    },
+    {
+     "name": "B歌"
+    }
+   ]
+  },
+  {
+   "type": "game",
+   "title": "命运抽歌",
+   "foot": "稻香"
+  },
+  {
+   "type": "game",
+   "title": "猜歌挑战"
+  },
+  {
+   "type": "game",
+   "title": "歌词接龙"
+  },
+  {
+   "type": "black"
+  },
+  {
+   "type": "blank"
+  }
+ ],
+ "slides": [
+  {
+   "options": {
+    "eventName": "三圣佛堂 · 第20届",
+    "size": 10,
+    "dark": false
+   },
+   "html": [
+    "<div class=\"shade\" style=\"background:linear-gradient(90deg,#0c102bd6, #16162f90 55%,transparent 80%)\"></div><div class=\"slide\"><div class=\"hero home\"><div class=\"line\"></div><h1 class=\"fit\">夕阳清唱</h1><div class=\"meta fit\">三圣佛堂 · 第20届</div></div></div>",
+    "<div class=\"shade\" style=\"background:linear-gradient(90deg,#0c102bd6, #16162f90 55%,transparent 80%)\"></div><div class=\"slide\"><div class=\"hero \"><div class=\"line\"></div><h1 class=\"fit\">谢谢你一起唱</h1></div></div>",
+    "<div class=\"shade\" style=\"background:linear-gradient(90deg,#0c102bd6, #16162f90 55%,transparent 80%)\"></div><div class=\"slide\"><div class=\"hero \"><div class=\"line\"></div><h1 class=\"fit\">找自己</h1><div class=\"meta fit\">陶喆</div></div></div>",
+    "<div class=\"shade\" style=\"background:linear-gradient(90deg,#0c102bd6, #16162f90 55%,transparent 80%)\"></div><div class=\"slide\"><div class=\"hero \"><div class=\"line\"></div><h1 class=\"fit\">&lt;x&gt;</h1></div></div>",
+    "<div class=\"shade\" style=\"background:linear-gradient(#080e2126,#080e21aa 32%,#080e21aa 68%,#080e2133)\"></div><div class=\"slide\"><div class=\"lyrics fit\" style=\"--lyric-size:10cqw\">第一行\n第二行</div></div>",
+    "<div class=\"shade\" style=\"background:#0b1128d6\"></div><div class=\"slide\"><div class=\"program\"><div class=\"heading\">自由点歌<span>1 / 4</span></div><div class=\"songs\"><div class=\"entry\"><b>01</b><div class=\"fit\">稻香</div></div><div class=\"entry\"><b>02</b><div class=\"fit\">无编号</div></div></div></div></div>",
+    "<div class=\"shade\" style=\"background:#0b1128d6\"></div><div class=\"slide\"><div class=\"program\"><div class=\"heading\">心情点歌<span></span></div><div class=\"songs\"><div class=\"entry\"><b>01</b><div class=\"fit\">轻松一下</div></div></div></div></div>",
+    "<div class=\"shade\" style=\"background:#0b1128d6\"></div><div class=\"slide\"><div class=\"program\"><div class=\"heading\">互动<span></span></div><div class=\"songs\"><div class=\"entry\"><b>01</b><div class=\"fit\">自由点歌</div></div></div></div></div>",
+    "<div class=\"shade\" style=\"background:#0c122dc4\"></div><div class=\"slide\"><div class=\"ballot\"><div class=\"candidate\"><b>A</b><div class=\"fit\">A歌</div></div><div class=\"candidate\"><b>B</b><div class=\"fit\">B歌</div></div></div></div>",
+    "<div class=\"shade\" style=\"background:#10112dbb\"></div><div class=\"slide\"><div class=\"headline fit\">稻香</div></div>",
+    "<div class=\"shade\" style=\"background:#10112dbb\"></div><div class=\"slide\"><div class=\"headline fit\">猜歌名</div></div>",
+    "<div class=\"shade\" style=\"background:#10112dbb\"></div><div class=\"slide\"><div class=\"headline fit\">歌词接龙</div></div>",
+    "<div class=\"shade\" style=\"background:black\"></div><div class=\"slide\"></div>",
+    "<div class=\"shade\" style=\"background:transparent\"></div><div class=\"slide\"></div>"
+   ]
+  },
+  {
+   "options": {
+    "eventName": "<活动>",
+    "size": 12.5,
+    "dark": true
+   },
+   "html": [
+    "<div class=\"shade\" style=\"background:linear-gradient(90deg,#0c102bd6, #16162f90 55%,transparent 80%)\"></div><div class=\"slide\"><div class=\"hero home\"><div class=\"line\"></div><h1 class=\"fit\">夕阳清唱</h1><div class=\"meta fit\">&lt;活动&gt;</div></div></div>",
+    "<div class=\"shade\" style=\"background:linear-gradient(90deg,#0c102bd6, #16162f90 55%,transparent 80%)\"></div><div class=\"slide\"><div class=\"hero \"><div class=\"line\"></div><h1 class=\"fit\">谢谢你一起唱</h1></div></div>",
+    "<div class=\"shade\" style=\"background:linear-gradient(90deg,#0c102bd6, #16162f90 55%,transparent 80%)\"></div><div class=\"slide\"><div class=\"hero \"><div class=\"line\"></div><h1 class=\"fit\">找自己</h1><div class=\"meta fit\">陶喆</div></div></div>",
+    "<div class=\"shade\" style=\"background:linear-gradient(90deg,#0c102bd6, #16162f90 55%,transparent 80%)\"></div><div class=\"slide\"><div class=\"hero \"><div class=\"line\"></div><h1 class=\"fit\">&lt;x&gt;</h1></div></div>",
+    "<div class=\"shade\" style=\"background:linear-gradient(#080e2111,#080e2177 35%,#080e2177 65%,#080e2111)\"></div><div class=\"slide\"><div class=\"lyrics fit\" style=\"--lyric-size:12.5cqw\">第一行\n第二行</div></div>",
+    "<div class=\"shade\" style=\"background:#0b1128d6\"></div><div class=\"slide\"><div class=\"program\"><div class=\"heading\">自由点歌<span>1 / 4</span></div><div class=\"songs\"><div class=\"entry\"><b>01</b><div class=\"fit\">稻香</div></div><div class=\"entry\"><b>02</b><div class=\"fit\">无编号</div></div></div></div></div>",
+    "<div class=\"shade\" style=\"background:#0b1128d6\"></div><div class=\"slide\"><div class=\"program\"><div class=\"heading\">心情点歌<span></span></div><div class=\"songs\"><div class=\"entry\"><b>01</b><div class=\"fit\">轻松一下</div></div></div></div></div>",
+    "<div class=\"shade\" style=\"background:#0b1128d6\"></div><div class=\"slide\"><div class=\"program\"><div class=\"heading\">互动<span></span></div><div class=\"songs\"><div class=\"entry\"><b>01</b><div class=\"fit\">自由点歌</div></div></div></div></div>",
+    "<div class=\"shade\" style=\"background:#0c122dc4\"></div><div class=\"slide\"><div class=\"ballot\"><div class=\"candidate\"><b>A</b><div class=\"fit\">A歌</div></div><div class=\"candidate\"><b>B</b><div class=\"fit\">B歌</div></div></div></div>",
+    "<div class=\"shade\" style=\"background:#10112dbb\"></div><div class=\"slide\"><div class=\"headline fit\">稻香</div></div>",
+    "<div class=\"shade\" style=\"background:#10112dbb\"></div><div class=\"slide\"><div class=\"headline fit\">猜歌名</div></div>",
+    "<div class=\"shade\" style=\"background:#10112dbb\"></div><div class=\"slide\"><div class=\"headline fit\">歌词接龙</div></div>",
+    "<div class=\"shade\" style=\"background:black\"></div><div class=\"slide\"></div>",
+    "<div class=\"shade\" style=\"background:transparent\"></div><div class=\"slide\"></div>"
+   ]
+  }
+ ]
+}

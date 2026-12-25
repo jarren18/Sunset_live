@@ -1,0 +1,31 @@
+import { defineConfig } from '@playwright/test'
+
+// Browser tests against a local Worker (scripts/e2e-server.mjs). Locally they use the installed Edge;
+// in CI, Playwright's Chromium. Screenshot tests (@visual) compare against Windows baselines, so CI skips them.
+const port = process.env.E2E_PORT || '8788'
+export default defineConfig({
+  testDir: 'tests/e2e',
+  timeout: 90_000,
+  fullyParallel: false,
+  workers: 1,
+  reporter: process.env.CI ? 'github' : 'list',
+  use: {
+    baseURL: `http://127.0.0.1:${port}`,
+    channel: process.env.CI ? undefined : 'msedge',
+    viewport: { width: 1440, height: 900 },
+  },
+  expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.005, animations: 'disabled' } },
+  snapshotPathTemplate: '{testDir}/{testFileName}-snapshots/{arg}-{platform}{ext}',
+  // Screenshots first, on fresh data: the other tests edit the shared song list.
+  projects: [
+    { name: 'visual', testMatch: /visual\.spec\.ts/ },
+    { name: 'app', testMatch: /app\.spec\.ts/, dependencies: ['visual'] },
+  ],
+  webServer: {
+    command: 'npm run build && node scripts/e2e-server.mjs',
+    url: `http://127.0.0.1:${port}/api/health`,
+    timeout: 180_000,
+    reuseExistingServer: false,
+    env: { E2E_PORT: port },
+  },
+})
