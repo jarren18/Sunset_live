@@ -70,6 +70,39 @@ test('create, update, conflict, delete, renumber, reject, auth', async () => {
   assert.equal((await post('/api/sync', { lib: 'nope', cursor: '0:' }, key)).status, 401)
 })
 
+// A tiny stand-in for a WebP file: the server only checks the signature and size.
+const webp = (fill, n = 2000) => { const b = new Uint8Array(n).fill(fill); b.set([...'RIFF'].map(c => c.charCodeAt(0))); b.set([...'WEBP'].map(c => c.charCodeAt(0)), 8); return b }
+const upload = (lib, key, bytes, type = 'image/webp', name = '海报') => fetch(`${API}/api/image/add?lib=${lib}&name=${encodeURIComponent(name)}&w=1920&h=1080&dark=1`, {
+  method: 'POST', headers: { 'content-type': type, authorization: 'Bearer ' + key }, body: bytes,
+}).then(async r => ({ status: r.status, body: await r.json() }))
+
+test('images: add, dedupe, list, download, reject, delete', async () => {
+  const { body: c } = await post('/api/libraries', { name: 'img', songs: [] })
+  const a = await upload(c.id, c.key, webp(7))
+  assert.equal(a.status, 200)
+  assert.match(a.body.id, /^[0-9a-f]{64}$/)
+  assert.equal((await upload(c.id, c.key, webp(7), 'image/webp', '同一张')).body.id, a.body.id, 'same picture is stored once')
+  let list = await post('/api/images', { lib: c.id }, c.key)
+  assert.equal(list.body.images.length, 1)
+  assert.deepEqual([list.body.images[0].name, list.body.images[0].dark, list.body.images[0].w], ['海报', 1, 1920])
+  const got = await fetch(API + '/api/image/get', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + c.key }, body: JSON.stringify({ lib: c.id, id: a.body.id }) })
+  assert.equal(got.headers.get('content-type'), 'image/webp')
+  assert.deepEqual(new Uint8Array(await got.arrayBuffer()), webp(7), 'downloaded bytes match')
+
+  assert.equal((await upload(c.id, c.key, new TextEncoder().encode('<svg onload=alert(1)>'), 'image/svg+xml')).status, 415)
+  assert.equal((await upload(c.id, c.key, webp(1), 'image/png')).status, 415, 'signature must match the type')
+  assert.equal((await upload(c.id, c.key, webp(2, 1_400_001))).status, 413)
+  assert.equal((await upload(c.id, 'wrong-key', webp(3))).status, 401)
+
+  const sync = await post('/api/sync', { lib: c.id, cursor: '0:' }, c.key)
+  assert.equal(sync.body.lib.img_rev, list.body.rev, 'sync reports the image list version')
+  await post('/api/image/delete', { lib: c.id, id: a.body.id }, c.key)
+  list = await post('/api/images', { lib: c.id }, c.key)
+  assert.equal(list.body.images.length, 0)
+  assert.ok(list.body.rev > sync.body.lib.img_rev)
+  assert.equal((await post('/api/image/get', { lib: c.id, id: a.body.id }, c.key)).status, 404)
+})
+
 test('pull paginates and bulk delete takes a snapshot', async () => {
   const songs = Array.from({ length: 100 }, (_, i) => song(`bulk-${String(i).padStart(4, '0')}`, i + 1, '歌' + i))
   const { body: c } = await post('/api/libraries', { name: 'bulk', songs })
@@ -116,7 +149,7 @@ const FIELDS = ['name', 'cat', 'artist', 'key', 'bpm', 'lead', 'note', 'lyrics',
 
 // Mirrors applyRemote() in the page, minus the DOM.
 function device(name, songs, cloud = null, fileSongs = [], engine = syncEngine) {
-  const d = { name, db: { name: '营会', seq: Math.max(1, ...songs.map(s => s.id + 1)), songs: structuredClone(songs) }, status: '', cloud, copies: [], sync: null }
+  const d = { name, db: { name: '营会', seq: Math.max(1, ...songs.map(s => s.id + 1)), songs: structuredClone(songs) }, status: '', cloud, copies: [], sync: null, images: [], blobs: new Map, imageErrors: [] }
   const nextNo = () => Math.max(d.db.seq, ...d.db.songs.map(x => x.id + 1))
   const move = (s, no) => { if (s.id === no) return; const c = d.db.songs.find(x => x !== s && x.id === no); if (c) move(c, nextNo()); s.id = no; d.db.seq = Math.max(d.db.seq, no + 1) }
   const eng = { postMessage: m => setTimeout(() => onmsg(m)) }
@@ -127,6 +160,9 @@ function device(name, songs, cloud = null, fileSongs = [], engine = syncEngine) 
     if (m.t === 'status') d.status = m.s
     if (m.t === 'cloud') d.cloud = m.cloud
     if (m.t === 'persist') d.sync = m.sync
+    if (m.t === 'images') d.images = m.list
+    if (m.t === 'image') d.blobs.set(m.id, m.blob)
+    if (m.t === 'imageError') d.imageErrors.push(m.why)
     if (m.t !== 'apply') return
     const ok = []
     for (const o of m.ops) {
@@ -149,6 +185,7 @@ function device(name, songs, cloud = null, fileSongs = [], engine = syncEngine) 
   d.start = () => send({ t: 'init', api: API, cloud: d.cloud, sync: d.sync, fileH: Object.fromEntries(fileSongs.map(s => [s.uid, songHash(s)])), local: local() })
   d.edit = fn => { fn(d.db); send({ t: 'local', local: local() }) }
   d.poke = () => send({ t: 'poke' })
+  d.post = m => send(m)
   return d
 }
 const view = d => d.db.songs.map(s => `${s.id}|${s.name}|${s.lyrics}`).sort()
@@ -260,4 +297,30 @@ test('live: a save reaches other devices in about a second, and idle devices mak
     await new Promise(r => setTimeout(r, 200))
   }
   console.log(`# live delivery ${live} ms, polling-only delivery ${Date.now() - t0} ms`)
+})
+
+test('images: a background added on one device reaches the others, and so does deleting it', async () => {
+  const X = device('X', []), Y = device('Y', [])
+  for (const d of [X, Y]) d.start()
+  await settle([X, Y], 60000)
+  await new Promise(r => setTimeout(r, 1500)) // live sockets open
+
+  const t0 = Date.now()
+  X.post({ t: 'addImage', name: '舞台背景.jpg', blob: new Blob([webp(9, 5000)], { type: 'image/webp' }), w: 1920, h: 1080, dark: true })
+  while (!Y.blobs.size) {
+    assert.ok(Date.now() - t0 < 5000, 'Y got the picture within 5 s')
+    await new Promise(r => setTimeout(r, 50))
+  }
+  console.log(`# image delivery ${Date.now() - t0} ms`)
+  assert.deepEqual(Y.images.map(i => [i.name, i.dark]), [['舞台背景', true]])
+  assert.deepEqual(new Uint8Array(await [...Y.blobs.values()][0].arrayBuffer()), webp(9, 5000))
+  await settle([X, Y])
+
+  Y.post({ t: 'delImage', id: Y.images[0].id })
+  const t1 = Date.now()
+  while (X.images.length) {
+    assert.ok(Date.now() - t1 < 5000, 'the delete reached X within 5 s')
+    await new Promise(r => setTimeout(r, 50))
+  }
+  assert.deepEqual(X.imageErrors, [])
 })

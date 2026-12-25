@@ -1,9 +1,58 @@
 # Changelog
 
-## Unreleased (2026-12-25)
+## Unreleased (2026-12-25) — Shared background images
 
-These changes are on the `cloudflare-sync` branch and go live when merged into `main`.
-The deploy command applies the new database table, and `wrangler deploy` creates the Durable Object automatically. Nothing needs to be set up by hand.
+Not committed yet. Goes live when merged into `main`; the deploy command applies the new database migration (`0003_images.sql`) by itself.
+
+### Users can add background images, shared with everyone
+
+**Before:** the 画面 tab had only the 10 built-in backgrounds, baked into the HTML.
+
+**Now:**
+- **New tile:** the gallery has a **＋ 添加背景图** tile. Pick one or more pictures (JPG, PNG, WebP).
+- **Processing on the device,** in the background sync worker (off the thread that drives the LED):
+  - resized to at most 1920 px;
+  - compressed to WebP (JPEG on browsers that can't make WebP);
+  - checked for brightness, so lyrics get the right shade on top.
+  - A 1.33 MB, 4000×2250 photo became a 205 KB, 1920×1080 WebP.
+- **Appears everywhere:** on this device at once, and on other open devices in about 1 second over the live connection.
+  - Measured: 0.45 s in the automated test, 1.2 s between two real browsers, including compression and upload.
+- **Ordering:** new pictures come after the built-in ten (11, 12, …). They work with ‹ ›, [ ], the gallery, and 逐首轮换.
+- **Deleting:** the **✕** on a picture's tile deletes it on every device.
+  - A device showing it on the LED keeps it until the next background change, so the screen never blanks mid-song.
+  - If a device had it selected, it falls back to background 01.
+- **Offline:** each device keeps every picture in its own storage (IndexedDB), so shows work offline. Pictures added offline upload later.
+- **Limits:** up to 100 pictures, at most 1.4 MB each after compression. The same picture is stored once (identified by its SHA-256 hash).
+- **Requests:** only when pictures change. Each device downloads each picture once.
+- **Unchanged:**
+  - The selected background stays per device, as before.
+  - Style changes wait until no transition is running, like other remote changes.
+
+**UI change (requested):** the ＋ tile, and ✕ on user-added tiles. Nothing else moved.
+
+**Files:**
+- `migrations/0003_images.sql`: `images` table (base64 data, under D1's 2 MB value limit) and `libraries.img_rev`.
+- `worker/index.js`:
+  - New endpoints `/api/image/add`, `/api/images`, `/api/image/get` and `/api/image/delete`.
+  - Type check by file signature (WebP/JPEG/PNG only; SVG and mismatched types are refused), size and count limits.
+  - Live notification after each change. `/api/sync` reports `img_rev`, so devices know when to refresh the list.
+- `Sunset-Live-v4.html`:
+  - The sync engine compresses, stores, uploads, downloads and deletes pictures.
+  - The page adds user scenes to the gallery and LED through their own `<style id="usersc">`, cloned into the LED window.
+  - Each scene's CSS class is tied to the picture (`su<hash>`), not its position.
+- `test/sync.test.mjs`:
+  - API test: add, dedupe, list, download, wrong type, oversize, wrong key, delete.
+  - Two-device test: add and delete propagate.
+
+**Checks:**
+- `npm test`: all 8 tests pass.
+- Real browser, two profiles:
+  - Uploaded through the tile; it appeared on the second profile.
+  - Selected it there and showed it on the LED window.
+  - Deleted it from the first profile: it left the second profile's gallery while that LED kept showing it.
+  - No page errors.
+
+## 2026-12-25 — Shared song list, live updates, 保存 HTML removed (`66462af`, merged to `main` in `d97aaef`)
 
 ### 1. Live updates: edits reach other devices in about 1 second
 

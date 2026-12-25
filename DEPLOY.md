@@ -116,6 +116,20 @@ Without this step, the only backup is D1 Time Travel, which covers 7 days.
   worker → **Settings → Domains & Routes → workers.dev → Enable Cloudflare Access**, then allow your team's email addresses.
   Everyone then signs in with an emailed code. The file opened from disk can no longer sync, because it cannot sign in.
 
+## Background images (画面)
+
+- **Adding:** in 画面, click **＋ 添加背景图** and pick one or more pictures (JPG, PNG, WebP; phone photos are fine).
+  - Each picture is resized to at most 1920 px and compressed to WebP (usually 150–400 KB). This runs in the background, so the LED stays smooth.
+  - It appears right away on this device and on every other open device in about 1 second.
+- **Using:** new pictures come after the built-in ten (11, 12, …). They work with ‹ › and [ ], and with 逐首轮换.
+  Lyrics get a lighter or darker shade automatically, depending on how dark the picture is.
+- **Deleting:** click **✕** on a picture's tile; it is deleted on every device.
+  A device that is showing it on the LED keeps showing it until the next background change, so the screen never goes blank mid-song.
+- **Offline:** each device keeps its own copy of every picture, so shows work without internet. Pictures added offline upload when the connection returns.
+- **Limits:** up to 100 pictures, each at most 1.4 MB after compression. The same picture added twice is stored once.
+  Pictures are stored in the D1 database (about 50 MB for 100 pictures, out of 500 MB free) and are included in the nightly backup.
+- **Per device:** which background is selected stays per device, as before. Only the picture collection is shared.
+
 ## Sync status (top bar, next to 本机已保存)
 
 | Text | Meaning |
