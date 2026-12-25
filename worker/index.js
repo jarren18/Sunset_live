@@ -12,7 +12,7 @@ const UID = /^[A-Za-z0-9-]{8,64}$/
 const MAX_CHANGES = 100
 const PULL_LIMIT = 100
 const KEEP_SNAPSHOTS = 20
-const MAX_IMAGE_BYTES = 1_400_000 // base64 must fit D1's 2 MB value limit
+const MAX_IMAGE_BYTES = 1_400_000 // matches the client's compression target
 const MAX_IMAGES = 100
 const KEEP_DELETED = 30 * 24 * 3600 * 1000 // deleted songs and backgrounds can be restored for 30 days
 const IMAGE_TYPES = { 'image/webp': [0x52, 0x49, 0x46, 0x46], 'image/jpeg': [0xff, 0xd8, 0xff], 'image/png': [0x89, 0x50, 0x4e, 0x47] }
@@ -285,11 +285,8 @@ async function write(env, lib, changes, name, freeDeleted) {
 const HEX64 = /^[0-9a-f]{64}$/
 const bump = (env, lib, now) => env.DB.prepare('UPDATE libraries SET img_rev = img_rev + 1, clock = clock + 1, updated_at = ?2 WHERE id = ?1 RETURNING clock, img_rev').bind(lib, now)
 
-function toBase64(bytes) {
-  let s = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  return btoa(s)
-}
+// Files live in R2 under "<library id>/<image id>", so the Worker never converts them (the free plan allows ~10 ms CPU per request).
+const fileKey = (lib, id) => `${lib}/${id}`
 
 async function addImage(env, lib, q, bytes, type) {
   if (!bytes.length) throw new HttpError(400, 'empty')
@@ -303,12 +300,14 @@ async function addImage(env, lib, q, bytes, type) {
   const id = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(b => b.toString(16).padStart(2, '0')).join('')
   const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM images WHERE library_id = ? AND deleted = 0 AND id != ?').bind(lib.id, id).first()
   if (n >= MAX_IMAGES) throw new HttpError(409, 'too_many_images')
+  // The file goes in first, so a listed picture always has its file.
+  await env.IMAGES.put(fileKey(lib.id, id), bytes, { httpMetadata: { contentType: mime } })
   const now = Date.now()
   const [, b] = await env.DB.batch([
-    env.DB.prepare(`INSERT INTO images (library_id, id, name, mime, bytes, w, h, dark, data, deleted, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0, ?10)
+    env.DB.prepare(`INSERT INTO images (library_id, id, name, mime, bytes, w, h, dark, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
       ON CONFLICT (library_id, id) DO UPDATE SET name = CASE WHEN images.deleted THEN excluded.name ELSE images.name END,
-        created_at = CASE WHEN images.deleted THEN excluded.created_at ELSE images.created_at END, deleted = 0, data = excluded.data`)
-      .bind(lib.id, id, name, mime, bytes.length, w, h, q.get('dark') === '1' ? 1 : 0, toBase64(bytes), now),
+        created_at = CASE WHEN images.deleted THEN excluded.created_at ELSE images.created_at END, deleted = 0, deleted_at = NULL, purged = 0`)
+      .bind(lib.id, id, name, mime, bytes.length, w, h, q.get('dark') === '1' ? 1 : 0, now),
     bump(env, lib.id, now),
   ])
   return { id, ...b.results[0] }
@@ -324,33 +323,39 @@ async function listImages(env, lib) {
 
 async function getImage(env, lib, id) {
   if (typeof id !== 'string' || !HEX64.test(id)) throw new HttpError(400, 'id')
-  const row = await env.DB.prepare('SELECT mime, data FROM images WHERE library_id = ? AND id = ? AND deleted = 0').bind(lib.id, id).first()
-  if (!row) throw new HttpError(404, 'not_found')
-  const bin = atob(row.data), bytes = new Uint8Array(bin.length)
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
-  // Content-addressed, so a copy never goes stale.
-  return new Response(bytes, { headers: { ...cors, 'content-type': row.mime, 'cache-control': 'private, max-age=31536000, immutable' } })
+  const row = await env.DB.prepare('SELECT mime FROM images WHERE library_id = ? AND id = ? AND deleted = 0').bind(lib.id, id).first()
+  const file = row && await env.IMAGES.get(fileKey(lib.id, id))
+  if (!file) throw new HttpError(404, 'not_found')
+  // Streamed straight from R2. Content-addressed, so a copy never goes stale.
+  return new Response(file.body, { headers: { ...cors, 'content-type': row.mime, 'cache-control': 'private, max-age=31536000, immutable' } })
 }
 
 async function deleteImage(env, lib, id) {
   if (typeof id !== 'string' || !HEX64.test(id)) throw new HttpError(400, 'id')
   const now = Date.now()
-  const [, , b] = await env.DB.batch([
+  const [, b] = await env.DB.batch([
     env.DB.prepare('UPDATE images SET deleted = 1, deleted_at = ?3 WHERE library_id = ?1 AND id = ?2 AND deleted = 0').bind(lib.id, id, now),
-    // Files of backgrounds deleted more than 30 days ago are dropped for good.
-    env.DB.prepare('UPDATE images SET data = NULL WHERE library_id = ?1 AND deleted = 1 AND data IS NOT NULL AND (deleted_at IS NULL OR deleted_at < ?2)').bind(lib.id, now - KEEP_DELETED),
     bump(env, lib.id, now),
   ])
+  await purge(env, lib.id, now)
   return b.results[0]
 }
 
-// ---- Recently deleted (30 days). Song tombstones keep their content; backgrounds keep their file.
+// Files of pictures deleted more than 30 days ago are removed from R2 for good.
+async function purge(env, lib, now) {
+  const { results } = await env.DB.prepare('SELECT id FROM images WHERE library_id = ? AND deleted = 1 AND purged = 0 AND deleted_at < ? LIMIT 100').bind(lib, now - KEEP_DELETED).all()
+  if (!results.length) return
+  await env.IMAGES.delete(results.map(r => fileKey(lib, r.id)))
+  await env.DB.prepare('UPDATE images SET purged = 1 WHERE library_id = ? AND id IN (SELECT value FROM json_each(?))').bind(lib, JSON.stringify(results.map(r => r.id))).run()
+}
+
+// ---- Recently deleted (30 days). Song tombstones keep their content; deleted pictures keep their file.
 
 async function deleted(env, lib) {
   const since = Date.now() - KEEP_DELETED
   const [songs, images] = await Promise.all([
     env.DB.prepare('SELECT * FROM songs WHERE library_id = ? AND deleted = 1 AND updated_at > ? ORDER BY updated_at DESC LIMIT 100').bind(lib.id, since).all(),
-    env.DB.prepare('SELECT id, name, w, h, dark, deleted_at FROM images WHERE library_id = ? AND deleted = 1 AND data IS NOT NULL AND deleted_at > ? ORDER BY deleted_at DESC').bind(lib.id, since).all(),
+    env.DB.prepare('SELECT id, name, w, h, dark, deleted_at FROM images WHERE library_id = ? AND deleted = 1 AND purged = 0 AND deleted_at > ? ORDER BY deleted_at DESC').bind(lib.id, since).all(),
   ])
   return { songs: songs.results.map(r => ({ ...toSong(r), deleted_at: r.updated_at })), images: images.results }
 }
@@ -377,7 +382,7 @@ async function restoreImage(env, lib, id) {
   if (n >= MAX_IMAGES) throw new HttpError(409, 'too_many_images')
   const now = Date.now()
   const [a, b] = await env.DB.batch([
-    env.DB.prepare('UPDATE images SET deleted = 0, deleted_at = NULL WHERE library_id = ? AND id = ? AND deleted = 1 AND data IS NOT NULL').bind(lib.id, id),
+    env.DB.prepare('UPDATE images SET deleted = 0, deleted_at = NULL WHERE library_id = ? AND id = ? AND deleted = 1 AND purged = 0').bind(lib.id, id),
     bump(env, lib.id, now),
   ])
   if (!a.meta.changes) throw new HttpError(404, 'not_found')

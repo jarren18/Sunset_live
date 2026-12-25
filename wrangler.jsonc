@@ -5,19 +5,40 @@
   // Wrangler runs this before deploy, preview and dev, so dist/ always exists
   "build": { "command": "node scripts/build.mjs" },
   "compatibility_date": "2026-12-01",
-  // dist/index.html is Sunset-Live-v4.html, copied by scripts/build.mjs
+  // dist/ is built from Sunset-Live-v4.html by scripts/build.mjs
   "assets": { "directory": "./dist", "binding": "ASSETS" },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "sunset-live",
-      // Replace with the id printed by: npx wrangler d1 create sunset-live --location apac
       "database_id": "707353b0-1aec-4c0a-b2fe-b8cab100159f",
       "migrations_dir": "migrations"
     }
   ],
+  // Background picture files (the list is in D1)
+  "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "sunset-live-images" }],
   // One LibraryHub per library pushes "something changed" to open devices (SQLite-backed: available on the free plan)
   "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "LibraryHub" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LibraryHub"] }],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+
+  // Staging: a separate site, database and bucket for trying changes on the real Cloudflare limits.
+  // Deployed from the `staging` branch with `--env staging`. Bindings are not inherited, so they are repeated here.
+  "env": {
+    "staging": {
+      "name": "sunset-live-staging",
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "sunset-live-staging",
+          // Replace with the id of the staging database (Storage & Databases → D1 → sunset-live-staging)
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "sunset-live-images-staging" }],
+      "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "LibraryHub" }] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LibraryHub"] }]
+    }
+  }
 }
