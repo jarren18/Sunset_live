@@ -2,6 +2,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "sunset-live",
   "main": "worker/index.js",
+  // Wrangler runs this before deploy, preview and dev, so dist/ always exists
+  "build": { "command": "node scripts/build.mjs" },
   "compatibility_date": "2026-12-01",
   // dist/index.html is Sunset-Live-v4.html, copied by scripts/build.mjs
   "assets": { "directory": "./dist", "binding": "ASSETS" },

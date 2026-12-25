@@ -42,11 +42,11 @@ Setup takes about 20 minutes, almost all of it in the browser.
    | Project / worker name | `sunset-live` (must match `name` in `wrangler.jsonc`) |
    | Production branch | `main` |
    | Root directory | `/` |
-   | Build command | `npm run build` |
+   | Build command | leave empty |
    | Deploy command | `npx wrangler d1 migrations apply DB --remote && npx wrangler deploy` |
 
-   - **Build command:** this creates the `dist/` folder, which isn't in the repo on purpose.
-   - **Deploy command:** it sets up or updates the tables, then deploys.
+   - **Build command:** not needed. `wrangler.jsonc` tells Wrangler to create the `dist/` folder itself before every deploy or preview.
+   - **Deploy command:** it sets up or updates the tables, then deploys. Leave the non-production branch deploy command as Cloudflare set it.
    - **Dependencies:** Cloudflare installs them by itself, because the repo has `package-lock.json`.
 
 7. **Deploy.** Click **Save and Deploy**, or **Retry build** on the latest build.
@@ -131,7 +131,7 @@ Without this step, the only backup is D1 Time Travel, which covers 7 days.
 
 | Problem | Fix |
 |---|---|
-| Build says "Could not detect a directory containing static files" | `main` doesn't have the code yet (step 4), or the build command is missing (step 6) |
+| Build says "Could not detect a directory containing static files" | `main` doesn't have the code yet (step 4) |
 | Build says `database_id` is invalid | Step 3: the zeros in `wrangler.jsonc` weren't replaced |
 | Build fails on the worker name | The worker name in the dashboard must be `sunset-live` |
 | Build or backup says "Authentication error" | The token is missing **Account · D1 · Edit** (step 7 for builds, step 11 for backups) |
