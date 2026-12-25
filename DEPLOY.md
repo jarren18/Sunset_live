@@ -112,9 +112,40 @@ Without this step, the only backup is D1 Time Travel, which covers 7 days.
   - Songs edited only on this device keep the edit, and it is sent to everyone.
   - Songs edited both here and in the list: the list's version stays, and this device's version is saved as `歌名（副本）`.
   - Songs that exist only on this device are added to the list.
-- **Anyone who can open the site URL can edit the list.** To limit it to your team, turn on Cloudflare Access (free for up to 50 people):
-  worker → **Settings → Domains & Routes → workers.dev → Enable Cloudflare Access**, then allow your team's email addresses.
-  Everyone then signs in with an emailed code. The file opened from disk can no longer sync, because it cannot sign in.
+- **Anyone who can open the site URL can edit the list**, unless you turn on Cloudflare Access (see "Locking the site to your team" below).
+
+## Offline
+
+- The site works without internet on any device that has opened it once while online. A service worker (`scripts/sw.js`) keeps the page and the 10 built-in backgrounds.
+  Songs and user-added backgrounds are already stored on each device. Edits made offline are sent when the connection returns.
+- While online, the page is always fetched fresh, so a new version reaches each device the next time it loads.
+  If the network gives no answer within 4 seconds, the stored copy opens instead.
+- **Before an event at a venue with poor Wi-Fi:** open the site once on every device that will be used, while still online.
+- The website page is about 45 KB to download. The backgrounds are separate, cached files (`scripts/build.mjs` pulls them out of `Sunset-Live-v4.html`, which stays self-contained).
+
+## Recently deleted
+
+- Deleted songs and backgrounds can be restored for 30 days, from 曲库 → **最近删除** and 画面 → **最近删除的背景**. Restoring shows the item again on every device.
+- A restored song gets its old number back, or the next free number if that number is in use now.
+- Older deletions are erased for good. Before that, D1 Time Travel and the nightly backup can still bring them back (see Restore).
+
+## Locking the site to your team (Cloudflare Access)
+
+Optional. Without it, anyone who knows the URL can view and edit everything. With it, everyone signs in once with a code sent to their email.
+
+1. In the Cloudflare dashboard, open **Zero Trust**. The first time, pick a team name and the **Free** plan (up to 50 people).
+   It may ask for a payment method even on the free plan.
+2. Open **Workers & Pages → sunset-live → Settings → Domains & Routes**. Next to **workers.dev**, choose **Enable Cloudflare Access**.
+3. Open the Access application it created (**Zero Trust → Access → Applications**):
+   - **Policy:** Include → **Emails**, and list your team's addresses (or **Emails ending in** your domain).
+   - **Session duration:** **1 month**, so nobody is signed out in the middle of an event.
+4. Keep the uptime monitor working: add a second Access application for the path `sunset-live.sunset-live.workers.dev/api/health` with a **Bypass → Everyone** policy.
+5. Check it in a private browser window. You should see the Cloudflare sign-in page, and after the emailed code, the app.
+
+What changes for users:
+- Each device signs in once per month. The LED window and live updates keep working.
+- If a sign-in runs out during a show, the app keeps working offline (the top bar shows 云端离线). Reload the page afterwards to sign in again; queued edits then upload.
+- The repo file opened from disk can no longer sync, because it cannot sign in. Use the website.
 
 ## Background images (画面)
 
@@ -157,12 +188,15 @@ Without this step, the only backup is D1 Time Travel, which covers 7 days.
 | Build or backup says "Authentication error" | The token is missing **Account · D1 · Edit** (step 7 for builds, step 11 for backups) |
 | Top bar shows **云端离线** | The network is down, or the site URL is wrong; check `/api/health` |
 | Top bar shows **云端密钥无效** | The library no longer exists (for example, the database was recreated); reload the page so it joins the current one |
+| The site doesn't open at a venue without internet | That device never opened the site while online; open it once with a connection first |
+| A teammate sees an old version after a deploy | Reload once while online; the page is fetched fresh whenever there's a connection |
 
 ## Local development
 
 1. Install Node.js 20 or newer from https://nodejs.org, then run `npm install`.
 2. `npm run dev` serves the app and API at http://localhost:8787 with a local D1.
 3. `npm test` runs the API tests and a two-device sync simulation against a local Worker.
+   It starts the Worker with `ALLOW_TEST_LIBRARIES=1`, which enables `/api/libraries` for separate test libraries; the live site has it off.
 
 ## Restore
 

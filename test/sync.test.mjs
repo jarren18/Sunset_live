@@ -14,7 +14,7 @@ const DB_ID = /"database_id":\s*"([^"]+)"/.exec(readFileSync('wrangler.jsonc', '
 
 before(async () => {
   execSync(`npx wrangler d1 migrations apply DB --local --persist-to "${state}"`, { stdio: 'ignore', shell: true })
-  dev = spawn(`npx wrangler dev --port ${PORT} --ip 127.0.0.1 --persist-to "${state}" --show-interactive-dev-session=false`, { shell: true, detached: process.platform !== 'win32', stdio: ['pipe', 'ignore', 'ignore'] }) // wrangler stops when stdin closes
+  dev = spawn(`npx wrangler dev --port ${PORT} --ip 127.0.0.1 --persist-to "${state}" --show-interactive-dev-session=false --var ALLOW_TEST_LIBRARIES:1`, { shell: true, detached: process.platform !== 'win32', stdio: ['pipe', 'ignore', 'ignore'] }) // wrangler stops when stdin closes
   for (let i = 0; i < 120; i++) {
     try { if ((await fetch(API + '/api/health')).ok) return } catch {}
     await new Promise(r => setTimeout(r, 500))
@@ -143,8 +143,12 @@ const pollingOnly = build(undefined).syncEngine
 after(() => sockets.forEach(ws => ws.close()))
 // Counts the engines' /api/sync requests.
 let syncCalls = 0
+const syncLog = [] // { t, dev, n } per request, to tell devices apart
 const realFetch = globalThis.fetch
-globalThis.fetch = (url, opts) => { if (String(url).endsWith('/api/sync')) syncCalls++; return realFetch(url, opts) }
+globalThis.fetch = (url, opts) => {
+  if (String(url).endsWith('/api/sync')) { syncCalls++; try { const b = JSON.parse(opts.body); syncLog.push({ t: Date.now(), dev: b.dev, n: b.changes?.length || 0 }) } catch {} }
+  return realFetch(url, opts)
+}
 const FIELDS = ['name', 'cat', 'artist', 'key', 'bpm', 'lead', 'note', 'lyrics', 'lines', 'on', 'ask', 'draw', 'manual']
 
 // Mirrors applyRemote() in the page, minus the DOM.
@@ -323,4 +327,46 @@ test('images: a background added on one device reaches the others, and so does d
     await new Promise(r => setTimeout(r, 50))
   }
   assert.deepEqual(X.imageErrors, [])
+})
+
+test('changes that are not shared (GO, background, transitions) send no sync request', async () => {
+  const Z = device('Z', [])
+  Z.start()
+  await settle([Z], 60000)
+  await new Promise(r => setTimeout(r, 1500))
+  const t0 = Date.now()
+  for (let i = 0; i < 5; i++) { Z.edit(db => { db.theme = i; db.played = [1] }); await new Promise(r => setTimeout(r, 300)) }
+  await new Promise(r => setTimeout(r, 1500))
+  const t1 = Date.now()
+  Z.edit(db => { db.songs[0].note = '只改备注' })
+  await new Promise(r => setTimeout(r, 1500))
+  const z = syncLog.find(c => c.t >= t1 && c.n > 0)?.dev
+  assert.ok(z, 'a song change is sent')
+  assert.equal(syncLog.filter(c => c.dev === z && c.t >= t0 && c.t < t1).length, 0, 'no requests for local-only changes')
+})
+
+test('recently deleted: songs and backgrounds can be listed and restored', async () => {
+  const { body: c } = await post('/api/libraries', { name: 'trash', songs: [song('trash-aaa-01', 1, '留下', { lyrics: '第一句' }), song('trash-bbb-02', 2, '被删', { lyrics: '要恢复的歌词' })] })
+  let cur = c.cursor
+  const del = await post('/api/sync', { lib: c.id, cursor: cur, changes: [{ uid: 'trash-bbb-02', base: 1, del: 1 }] }, c.key)
+  assert.equal(del.body.applied.length, 1)
+  // Number 2 is taken by a new song before the restore, so the restored one gets the next free number.
+  await post('/api/sync', { lib: c.id, cursor: del.body.cursor, changes: [{ ...song('trash-ccc-03', 2, '新来的'), base: 0 }] }, c.key)
+  const img = await upload(c.id, c.key, webp(5))
+  await post('/api/image/delete', { lib: c.id, id: img.body.id }, c.key)
+
+  const t = await post('/api/deleted', { lib: c.id }, c.key)
+  assert.deepEqual(t.body.songs.map(s => [s.uid, s.name, s.lyrics]), [['trash-bbb-02', '被删', '要恢复的歌词']])
+  assert.deepEqual(t.body.images.map(i => i.id), [img.body.id])
+  assert.equal((await post('/api/image/get', { lib: c.id, id: img.body.id }, c.key)).status, 404, 'deleted background is not served')
+
+  assert.equal((await post('/api/song/restore', { lib: c.id, uid: 'trash-bbb-02' }, c.key)).status, 200)
+  assert.equal((await post('/api/image/restore', { lib: c.id, id: img.body.id }, c.key)).status, 200)
+  assert.equal((await post('/api/song/restore', { lib: c.id, uid: 'trash-bbb-02' }, c.key)).status, 404, 'nothing left to restore')
+  const pull = await post('/api/sync', { lib: c.id, cursor: '0:' }, c.key)
+  const back = pull.body.rows.find(r => r.uid === 'trash-bbb-02')
+  assert.deepEqual([back.deleted, back.lyrics, back.no], [false, '要恢复的歌词', 3])
+  const got = await fetch(API + '/api/image/get', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + c.key }, body: JSON.stringify({ lib: c.id, id: img.body.id }) })
+  assert.deepEqual(new Uint8Array(await got.arrayBuffer()), webp(5), 'restored background has its file')
+  assert.equal((await post('/api/deleted', { lib: c.id }, c.key)).body.images.length, 0)
 })
