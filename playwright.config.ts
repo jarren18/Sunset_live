@@ -7,7 +7,7 @@ const port = process.env.E2E_PORT || '8788'
 const remote = process.env.E2E_BASE_URL
 export default defineConfig({
   testDir: 'tests/e2e',
-  timeout: 90_000,
+  timeout: remote ? 300_000 : 90_000, // a deployed site: several fresh browsers per test over a real connection
   fullyParallel: false,
   workers: 1,
   reporter: process.env.CI ? 'github' : 'list',
