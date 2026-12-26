@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-26 — LED preview fixed at the top left
+
+- **Left column (30%):** LED 当前画面 and its buttons stay fixed at the top. 预备歌曲 and the song list scroll under it.
+- **Right column (70%):** the tab content (现场 / 互动 / 曲库 / 画面 / 设置) uses the full height and scrolls on its own.
+- The page itself no longer scrolls on screens wider than 900 px. Phones keep one column: preview, songs, then tabs.
+- No buttons or behaviour changed. The screenshot baselines were updated for the new layout.
+
 ## 2026-12-25 — Phase 0 and 1: pictures in R2, staging site, new project structure
 
 Deployed 2026-12-26 (merge `b40d220`), after the browser tests and full-size picture uploads passed on the staging site under Cloudflare's real limits.
