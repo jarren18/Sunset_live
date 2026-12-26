@@ -8,6 +8,24 @@ let syncW=null,cloud=null,cloudApi='',syncState=null,cloudText='',pushT
 function newUid(){return Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,'0')).join('')}
 function stamp(){let seen=new Set,fresh=false;for(let s of db.songs){if(!s.uid||seen.has(s.uid)){s.uid=newUid();fresh=true}seen.add(s.uid)}return fresh}
 function keepSync(){if(!syncState)return;let k=keyStore+'#sync';try{localStorage.setItem(k,JSON.stringify(syncState))}catch{}if(storeDB)try{storeDB.transaction('data','readwrite').objectStore('data').put(syncState,k)}catch{}}
+// The LED is its own page (/led), drawn in its own window from small messages over BroadcastChannel, so work on
+// this page never makes it stutter. It answers with a heartbeat (「LED 已连接」), keeps the last frame if this page
+// reloads, and asks for the current frame when it opens or reloads. One LED window per control tab, as before.
+const ledOwner=(()=>{let k='sunset.ctl';try{let v=sessionStorage.getItem(k);if(!v){v=newUid().slice(0,12);sessionStorage.setItem(k,v)}return v}catch{return newUid().slice(0,12)}})()
+const ledRun=newUid().slice(0,8),ledCh='BroadcastChannel' in window?new BroadcastChannel('sunset-led'):null
+let ledSeq=0,ledSeen=0
+function ledOn(){return Date.now()-ledSeen<3500}
+function ledPost(m){try{ledCh?.postMessage({...m,from:ledOwner})}catch{}}
+function ledFrame(html=slide(view)){ledPost({t:'frame',run:ledRun,seq:++ledSeq,html,v:{type:view.type,title:view.title},o:{cls:scClass(db.theme),ratio:db.ratio,motion:db.motion,rules:rules(),warm:scenes.map((_,i)=>scClass(i))}})}
+function ledImages(){let map={};for(let id of userUrl.keys())map['su'+id.slice(0,16)]=id;ledPost({t:'images',map})}
+async function ledFiles(ids){let files={};for(let id of ids){let u=userUrl.get(id);if(u)try{files[id]=await (await fetch(u)).blob()}catch{}}if(Object.keys(files).length)ledPost({t:'files',files})}
+if(ledCh)ledCh.onmessage=e=>{let m=e.data;if(!m||m.c!==ledOwner)return
+if(m.t==='bye'){ledSeen=0;state();return}
+let was=ledOn();ledSeen=Date.now()
+if(m.t==='hello'){ledImages();if(loaded)ledFrame()}
+if(m.t==='need')ledFiles(m.ids)
+if(!was)state()}
+setInterval(()=>{if(ledSeen&&!ledOn()){ledSeen=0;state()}},1000)
 
 
 const $=id=>document.getElementById(id),{esc,num}=Sunset,cats=['轻松一下','一起嗨','有点心动','有点 Emo','给我力量','青春与回忆'],tabs=['现场','互动','曲库','画面','设置'],modes=['自由点歌','心情点歌','二选一','命运抽歌','猜歌挑战','歌词接龙']
@@ -27,17 +45,10 @@ else if(db.theme>=scenes.length){db.theme=0;save()}
 syncScene();if(tab===3){let g=document.querySelector('.gallery');if(g)g.outerHTML=gallery()}}
 function gotImage(m){if(userUrl.has(m.id))return;let url=URL.createObjectURL(m.blob);userUrl.set(m.id,url);new Image().src=url;sceneCssSoon()}
 // Style changes wait until no transition is running, like other remote changes. Rules for deleted images stay, so a picture on the LED never blanks.
-// The LED window is not covered by the service worker, so offline it could not load the built-in background files.
-// The page keeps in-memory copies of them (fetched once through the service worker) and gives those to the LED window.
-let bgCss=''
-async function bgCopies(){let css=''
-for(let i=0;i<B;i++){let t=document.createElement('i');t.className='sc'+i;document.body.append(t);let url=getComputedStyle(t).backgroundImage.slice(5,-2);t.remove()
-try{css+='.sc'+i+'{background-image:url('+URL.createObjectURL(await (await fetch(url)).blob())+')}\n'}catch{}}
-bgCss=css;try{let x=led&&!led.closed&&led.document.getElementById('bgsc');if(x)x.textContent=css}catch{}}
 function sceneCssSoon(){if(cssDirty)return;cssDirty=true;still(()=>{cssDirty=false;let css='';for(let [id,url] of userUrl)css+='.su'+id.slice(0,16)+'{background-image:url('+url+')}\n'
-$('usersc').textContent=css;try{let x=led&&!led.closed&&led.document.getElementById('usersc');if(x)x.textContent=css}catch{}})}
+$('usersc').textContent=css;ledImages()})}
 // Runs fn once no transition or song spin is on screen, in idle time, so remote changes never disturb the LED.
-function still(fn){let moving=[$('screen'),led&&!led.closed&&led.document.getElementById('out')].some(el=>el&&el.getAnimations({subtree:true}).some(a=>a.effect?.getTiming().iterations!==Infinity))
+function still(fn){let moving=[$('screen')].some(el=>el&&el.getAnimations({subtree:true}).some(a=>a.effect?.getTiming().iterations!==Infinity))
 if(moving||rolling)return setTimeout(()=>still(fn),300);(window.requestIdleCallback||setTimeout)(fn,{timeout:1000})}
 function addImages(input){let files=[...input.files].filter(f=>/^image\//.test(f.type));input.value=''
 if(!syncW)return toast('需要连接云端才能添加背景图')
@@ -55,7 +66,7 @@ const norm=x=>x.toLowerCase().replace(/\s/g,'')
 extra.forEach((name,i)=>{if(!d.songs.some(s=>norm(s.name)===norm(name)))d.songs.push({...base,id:d.seq++,name,cat:[5,3,5,4,4,2][i],artist:i===1?'DIOR 大颖 × 郭家玮':'DIOR 大颖'})})
 return d}
 const initial=()=>addDior(initial32())
-let db=initial(),tab=0,led=null,live=null,prep=1,idx=0,view={type:'home'},prev=null,timer,rolling,filter=-1,pair=[],pageNo=0,category=-1,storage='读取中',storeDB,dirty=false,loaded=false
+let db=initial(),tab=0,live=null,prep=1,idx=0,view={type:'home'},prev=null,timer,rolling,filter=-1,pair=[],pageNo=0,category=-1,storage='读取中',storeDB,dirty=false,loaded=false
 const song=id=>db.songs.find(s=>s.id===+id),btn=(label,fn,cl='')=>'<button class="'+cl+'" onclick="'+fn+'">'+label+'</button>',opt=(arr,val)=>arr.map((a,i)=>'<option value="'+i+'" '+(i==val?'selected':'')+'>'+esc(a)+'</option>').join(''),ids=()=>db.songs.filter(s=>s.on)
 function toast(t){$('toast').textContent=t;clearTimeout(timer);timer=setTimeout(()=>$('toast').textContent='',2400)}
 function save(){
@@ -63,12 +74,12 @@ if(!loaded)return
 try{localStorage.setItem(keyStore,JSON.stringify(db));storage='本机已保存'}catch{storage='请导出备份'}
 if(storeDB)try{let tx=storeDB.transaction('data','readwrite');tx.objectStore('data').put(db,keyStore);tx.oncomplete=()=>{storage='本机已保存';state()};tx.onabort=()=>{storage='请导出备份';state()}}catch{}
 state()}
-function state(){syncFx();$('link').textContent=storage+' · '+(cloudText?cloudText+' · ':'')+(led&&!led.closed?'LED 已连接':'仅预览')}
+function state(){syncFx();$('link').textContent=storage+' · '+(cloudText?cloudText+' · ':'')+(ledOn()?'LED 已连接':'仅预览')}
 async function init(){
 let data
 try{storeDB=await new Promise((ok,no)=>{let r=indexedDB.open('SunsetSST1',1);r.onupgradeneeded=()=>r.result.createObjectStore('data');r.onsuccess=()=>ok(r.result);r.onerror=no});data=await new Promise((ok,no)=>{let r=storeDB.transaction('data').objectStore('data').get(keyStore);r.onsuccess=()=>ok(r.result);r.onerror=no})}catch{}
 try{let copy=JSON.parse(localStorage.getItem(keyStore));if(copy&&(!data||copy.time>=data.time))data=copy}catch{}
-if(bundle.data)db=bundle.data;if(data)db=data;let fresh=stamp();prep=ids()[0]?.id;loaded=true;if(fresh)save();storage=data?'已载入曲库':'内置曲库';paint();render();setTimeout(bgCopies,800)
+if(bundle.data)db=bundle.data;if(data)db=data;let fresh=stamp();prep=ids()[0]?.id;loaded=true;if(fresh)save();storage=data?'已载入曲库':'内置曲库';paint();render()
 let stored=null;try{stored=await new Promise((ok,no)=>{let r=storeDB.transaction('data').objectStore('data').get(keyStore+'#sync');r.onsuccess=()=>ok(r.result);r.onerror=no})}catch{}
 if(!stored)try{stored=JSON.parse(localStorage.getItem(keyStore+'#sync'))}catch{}
 startSync(stored)}
@@ -138,18 +149,9 @@ if(!s)return []
 let k=s.lyrics+'\u0000'+s.lines+'\u0000'+s.manual,m=pageMemo.get(s);if(m?.k===k)return m.v
 let v=Sunset.splitPages(s);pageMemo.set(s,{k,v});return v}
 function slide(v){return Sunset.renderSlide(v,{eventName:db.name,size:db.size,dark:darkScene(db.theme)})}
-function fit(el){if(!el)return;let stage=el.querySelector('.stage');if(!stage||!stage.clientWidth)return
-for(let node of stage.querySelectorAll('.front .fit')){node.style.fontSize='';let f=parseFloat(node.ownerDocument.defaultView.getComputedStyle(node).fontSize);while((node.scrollWidth>node.clientWidth+1||node.offsetHeight>stage.clientHeight*.87)&&f>1){f*=Math.min(.99,node.clientWidth/Math.max(1,node.scrollWidth),stage.clientHeight*.865/Math.max(1,node.offsetHeight));node.style.fontSize=f+'px'}}}
-const effects=['Cut','Fade','Crossfade','Slide','Push','Rise','Zoom']
-const roles=['歌词翻页','歌曲标题','背景图片','互动页面','歌单翻页','歌曲揭晓','结束画面']
-const presets={
-Acoustic:[[5,190],[5,440],[2,1050],[3,360],[4,350],[6,430],[1,750]],
-Festival:[[5,160],[6,340],[2,650],[3,310],[4,320],[6,370],[2,570]],
-Cinematic:[[2,260],[5,620],[2,1450],[2,500],[3,460],[6,580],[2,980]],
-Minimal:[[0,0],[1,200],[2,380],[1,180],[0,0],[1,210],[1,320]]}
-function rules(){
-let a=db.fx
-return roles.map((_,i)=>{let x=a?.[i];return Array.isArray(x)&&Number.isInteger(x[0])&&effects[x[0]]&&Number.isFinite(x[1])?[x[0],Math.min(2000,Math.max(0,x[1])),[0,1,2,3].includes(x[2])?x[2]:0]:[...presets.Acoustic[i],0]})}
+// Drawing and transitions are shared with the LED page (app/src/shared/frame.ts).
+const {effects,roles,presets,fit}=Sunset
+function rules(){return Sunset.rules(db.fx)}
 let draftFx,trial=0
 function config(){
 let d=$('fxpanel');draftFx=rules()
@@ -162,7 +164,7 @@ let n=Object.keys(presets).find(n=>presets[n].every(([e,m],i)=>draftFx[i][0]===e
 $('fxpanel').querySelectorAll('[onclick^="preset"]').forEach(b=>b.classList.toggle('active',b.textContent===n))}
 function useFx(){db.fx=draftFx;db.motion=$('fxenabled').checked;commit();syncFx();$('fxpanel').close();toast('转场已保存')}
 function syncFx(){$('fxkill').textContent=db.motion?'停用动画':'恢复动画';$('fxkill').classList.toggle('warn',!db.motion)}
-function offFx(){db.motion=!db.motion;commit();syncFx();if(!db.motion){for(let el of [$('screen'),led&&!led.closed&&led.document.getElementById('out')])if(el)el.getAnimations({subtree:true}).forEach(a=>{try{a.finish()}catch{}})}}
+function offFx(){db.motion=!db.motion;commit();syncFx();if(!db.motion){{Sunset.finishAll($('screen'));ledPost({t:'finish'})}}}
 function previewFx(i){
 let t=++trial,el=$('tryframe'),song={name:'夕阳清唱'},a={type:'home'},b={type:'title',s:{name:'夏天的风'}}
 if(i===0){a={type:'lyrics',text:'试投歌词　第一句'};b={type:'lyrics',text:'试投歌词　下一句'}}
@@ -174,82 +176,23 @@ el.style.aspectRatio=['16/9','2/1','7/4'][db.ratio];el.replaceChildren()
 drawFrame(el,slide(a),a,db.theme,[0,0,0])
 $('trymsg').textContent='后台预览 · '+roles[i]+' · '+effects[draftFx[i][0]]
 setTimeout(()=>{if(t===trial&&$('fxpanel').open)drawFrame(el,slide(b),b,i===2?(db.theme+1)%scenes.length:db.theme,$('fxenabled').checked?draftFx[i]:[0,0,0])},290)}
-function role(a,b){
-if(b.type==='end')return 6
-if(b.type==='reveal')return 5
-if(b.type==='menu'&&a?.type==='menu'&&a.title.split('　')[0]===b.title.split('　')[0])return 4
-if(['menu','game','vote'].includes(b.type))return 3
-if(b.type==='lyrics'||b.type==='blank'&&a?.type==='lyrics')return 0
-return 1}
-function dissolve(parent,kind,node,config,back=false){
-let [mode,ms,d=0]=config,old=parent.querySelector('.'+kind)
-let start={opacity:1,transform:'none'}
-if(old&&old.getAnimations().length&&kind!=='land'){
-let css=old.ownerDocument.defaultView.getComputedStyle(old)
-start={opacity:parseFloat(css.opacity),transform:css.transform}
-}
-parent.querySelectorAll('.gone-'+kind).forEach(n=>n.remove())
-if(old){old.classList.replace(kind,'gone-'+kind);old.getAnimations().forEach(a=>a.cancel())}
-node.classList.add(kind);parent.append(node)
-if(!old||!mode||!ms){old?.remove();return}
-let easing='cubic-bezier(.22,.72,.15,1)',full={opacity:1,transform:'none'},enter={opacity:0},exit={opacity:0}
-if(mode===3||mode===4){
-let dist=(d%2?1:-1)*(back?-1:1)*(mode===4?100:8)
-let move=x=>d<2?'translate3d('+x+'%,0,0)':'translate3d(0,'+x+'%,0)'
-enter={opacity:mode===4?1:0,transform:move(-dist)}
-exit={opacity:mode===4?1:0,transform:move(mode===4?dist:dist*.25)}
-easing='cubic-bezier(.26,.72,.18,1)'
-}
-if(mode===5){enter.transform='translate3d(0,1.65%,0)';exit.transform='translate3d(0,-0.65%,0)'}
-if(mode===6){enter.transform='scale(.965)';exit.transform='scale(1.012)'}
-if(mode===2)easing='cubic-bezier(.37,0,.23,1)'
-let opt={duration:ms,easing,fill:'both'}
-let incoming=node.animate(mode===1?[{opacity:0,offset:0},{opacity:0,offset:.39},{opacity:1}]:[enter,full],opt)
-let outgoing=old.animate(mode===1?[start,{opacity:0,offset:.41},{opacity:0}]:mode===2&&kind==='land'?[full,full]:[start,exit],opt)
-outgoing.onfinish=()=>{old.remove();outgoing.cancel()}
-incoming.onfinish=()=>incoming.cancel()
-}
-function drawFrame(el,html,v=view,theme=db.theme,custom=null){
-if(!el)return
-let doc=el.ownerDocument,stage=el.querySelector('.stage')
-if(el.id!=='tryframe'&&!el._preloaded){el._preloaded=true;let next=0;function warm(){if(!el.isConnected||next>=scenes.length)return;let t=doc.createElement('i');t.className=scClass(next++);el.append(t);let url=doc.defaultView.getComputedStyle(t).backgroundImage.slice(5,-2);t.remove();let im=doc.createElement('img');im.src=url;im.decode().catch(()=>{}).finally(()=>setTimeout(warm,140))}setTimeout(warm,400)}
-if(!stage||stage.dataset.ratio!=db.ratio){
-el.innerHTML='<div class="stage" data-ratio="'+db.ratio+'" style="'+(db.ratio===2?'height:57.142857cqw;max-width:175cqh':db.ratio?'height:50cqw;max-width:200cqh':'')+'"></div>';stage=el.firstElementChild}
-let a=stage.lastView,kind=role(a,v),cut=[0,0,0],opts=rules()
-let instant=!a||v.type==='black'||a.type==='black'||v.type==='game'&&v.title==='命运抽歌'||(!custom&&!db.motion)
-let fx=instant?cut:custom||opts[kind],bg=instant?cut:custom||opts[2]
-if(v.type==='black'||a?.type==='black'){stage.replaceChildren();stage.lastHTML=null;stage.lastBg=null}
-let cls=scClass(theme)
-if(stage.lastBg!==cls){
-let img=doc.createElement('div');img.className='picture '+cls
-dissolve(stage,'land',img,bg);stage.lastBg=cls}
-if(stage.lastHTML!==html){
-let box=doc.createElement('div');box.innerHTML=html
-let shade=box.firstElementChild,content=box.lastElementChild
-if(stage.lastShade!==shade.style.background||!stage.querySelector('.dim')){
-let ms=fx[0]?Math.min(fx[1],460):0
-dissolve(stage,'dim',shade,[2,ms,0]);stage.lastShade=shade.style.background}
-let back=kind===4&&Number(v.title.split('　')[1]?.split('/')[0])<Number(a.title.split('　')[1]?.split('/')[0])
-if(stage.lastContent!==content.innerHTML||!stage.querySelector('.front')){
-stage.lastContent=content.innerHTML
-if(stage.querySelector('.front')?.getAnimations().length&&kind===0)fx=[2,85,0]
-dissolve(stage,'front',content,fx,back)}
-stage.lastHTML=html
-}
-stage.lastView={type:v.type,title:v.title}
-fit(el)}
+function drawFrame(el,html,v=view,theme=db.theme,custom=null){Sunset.drawFrame(el,html,v,{cls:scClass(theme),ratio:db.ratio,motion:db.motion,rules:rules(),custom,warm:el&&el.id!=='tryframe'?scenes.map((_,i)=>scClass(i)):null})}
 
 
 function paint(){syncScene();
 let html=slide(view);$('screen').style.aspectRatio=db.ratio===2?'7/4':db.ratio?'2/1':'16/9';$('screen').style.setProperty('--ar',db.ratio===2?1.75:db.ratio?2:16/9);drawFrame($('screen'),html);$('status').textContent=view.type.toUpperCase()
-try{if(led&&!led.closed)drawFrame(led.document.getElementById('out'),html)}catch{led=null}state()}
+ledFrame(html);state()}
 
+// Opened without a link back to this page (noopener), so the browser runs it on its own thread: a busy control page
+// cannot make the LED stutter. Without that link, the heartbeat tells whether it opened and whether it is still open.
+let ledOpened=0
 function openLED(){
-if(led&&!led.closed){led.focus();return}
-led=window.open('','_blank','popup,width=1120,height=630')
-if(!led)return alert('请允许浏览器弹出窗口，再点击打开 LED。')
-let d=led.document,base=d.createElement('base');base.href=location.href;d.title='Sunset Live · LED';let css=d.createElement('style');css.textContent=[...document.styleSheets].filter(s=>s.ownerNode?.id!=='usersc').map(s=>[...s.cssRules].map(r=>r.cssText).join('\n')).join('\n');let bg=d.createElement('style');bg.id='bgsc';bg.textContent=bgCss;d.head.append(base,css,bg,$('usersc').cloneNode(true));d.body.innerHTML='<div id="out" class="frame" style="width:100vw;height:100vh;border-radius:0;margin:0;cursor:none"></div>'
-d.body.ondblclick=()=>{if(d.fullscreenElement)d.exitFullscreen();else d.documentElement.requestFullscreen().catch(()=>{})};led.onresize=paint;led.addEventListener('pagehide',()=>setTimeout(state,100));paint();toast('将新窗口移到 LED，双击画面全屏')}
+if(ledOn()){ledPost({t:'focus'});return toast('LED 窗口已打开')}
+if(Date.now()-ledOpened<5000)return
+ledOpened=Date.now()
+window.open('/led?c='+encodeURIComponent(ledOwner),'_blank','popup,noopener,width=1120,height=630')
+toast('将新窗口移到 LED，双击画面全屏')
+setTimeout(()=>{if(!ledOn())toast('LED 窗口没有打开：请允许浏览器弹出窗口，再点击打开 LED')},5000)}
 window.onresize=()=>{if(loaded)paint()}
 function project(v){clearInterval(rolling);rolling=null;prev={view,live,idx};view=v;paint()}
 function send(type){project({type,s:live});if(tab===0)body()}

@@ -54,3 +54,16 @@ test('esc and num', () => {
   expect(esc(null)).toBe('')
   expect([num(1), num(12), num(123)]).toEqual(['01', '12', '123'])
 })
+
+describe('transition rules', () => {
+  test('saved settings are checked and clamped; missing or broken ones fall back to the Acoustic preset', async () => {
+    const { rules, presets, roles } = await import('../../app/src/shared/frame')
+    expect(rules(undefined)).toEqual(presets.Acoustic.map(x => [...x, 0]))
+    const r = rules([[2, 5000, 1], [9, 100, 0], [3, -5, 7], 'x'])
+    expect(r).toHaveLength(roles.length)
+    expect(r[0]).toEqual([2, 2000, 1]) // longest is 2 s
+    expect(r[1]).toEqual([...presets.Acoustic[1], 0]) // no effect 9
+    expect(r[2]).toEqual([3, 0, 0]) // no negative time, unknown direction → 0
+    expect(r[3]).toEqual([...presets.Acoustic[3], 0])
+  })
+})

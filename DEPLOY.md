@@ -124,7 +124,7 @@ Without this step, the only backup is D1 Time Travel, which covers 7 days.
   If the network gives no answer within 4 seconds, the stored copy opens instead.
 - **Before an event at a venue with poor Wi-Fi:** open the site once on every device that will be used, while still online.
 - The control page is about 40 KB to download in total (compressed: page, scripts, styles and the sync worker). The backgrounds are separate, cached files.
-- The LED window is not covered by the service worker, so the control page hands it in-memory copies of the backgrounds; the LED keeps working offline too.
+- The LED is its own page (`/led`), also kept by the service worker, so it works offline too. It reads user pictures from the device's own database.
 
 ## Recently deleted
 
@@ -230,9 +230,10 @@ A second site with its own database and picture bucket, on the real Cloudflare l
 4. Project layout:
    ```
    app/index.html            control page markup
+   app/led.html              LED page (/led), drawn by app/src/led/main.ts
    app/src/main.ts           entry: styles, shared modules, starts the page script
    app/src/legacy/app.js     the control page script (moved unchanged; replaced by Svelte in Phase 3)
-   app/src/shared/           song fields, song hash, lyric pages, slide renderer (unit-tested)
+   app/src/shared/           song fields, song hash, lyric pages, slide renderer, frame drawing and transitions (unit-tested)
    app/src/sync/             sync engine (runs in a Web Worker)
    app/src/assets/bg/        the 10 built-in backgrounds
    worker/index.js           API and the LibraryHub Durable Object

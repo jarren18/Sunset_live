@@ -8,12 +8,13 @@ import { songHash } from './shared/songHash'
 import { splitPages } from './shared/lyrics'
 import { renderSlide } from './shared/slide'
 import { esc, num } from './shared/format'
+import { drawFrame, finishAll, fit, rules, effects, roles, presets } from './shared/frame'
 import { startSync } from './sync/start'
 
 Object.assign(window, {
   SONG_FIELDS,
   songHash,
-  Sunset: { BASE_SONG, splitPages, renderSlide, esc, num, startSync },
+  Sunset: { BASE_SONG, splitPages, renderSlide, esc, num, startSync, drawFrame, finishAll, fit, rules, effects, roles, presets },
 })
 
 const page = document.createElement('script')

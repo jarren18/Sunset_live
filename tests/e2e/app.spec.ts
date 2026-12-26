@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { openApp, newDevice, run } from './helpers'
 
 // The whole app in a real browser against a local Worker. Each test opens fresh devices (separate storage).
@@ -47,12 +47,17 @@ test('works offline after one visit: app, songs and backgrounds on the preview a
   await context.setOffline(true)
   await page.reload()
   expect(await run(page, 'db.songs.length')).toBeGreaterThan(30)
-  const width = (doc: string) => run(page, `(async()=>{const d=${doc},w=d.defaultView,pic=d.querySelector('.stage .picture');const im=d.createElement('img');im.src=w.getComputedStyle(pic).backgroundImage.slice(5,-2);try{await im.decode();return im.naturalWidth}catch{return 0}})()`)
+  const width = (p: Page) => p.evaluate(async () => {
+    const pic = document.querySelector('.stage .picture')!, im = document.createElement('img')
+    im.src = getComputedStyle(pic).backgroundImage.slice(5, -2)
+    try { await im.decode(); return im.naturalWidth } catch { return 0 }
+  })
   await page.waitForTimeout(1000)
-  expect(await width('document')).toBeGreaterThan(1000)
+  expect(await width(page)).toBeGreaterThan(1000)
   const [led] = await Promise.all([context.waitForEvent('page'), run(page, 'openLED()')])
+  await led.waitForURL(/\/led/)
   await led.waitForTimeout(1200)
-  expect(await width('led.document')).toBeGreaterThan(1000)
+  expect(await width(led)).toBeGreaterThan(1000)
 
   const text = '断网时改的 ' + Date.now()
   await run(page, `(song(7).lyrics=${JSON.stringify(text)},commit())`)
@@ -96,9 +101,9 @@ test('a background picture added on one device shows on another and on its LED',
   expect(info).toEqual({ name: '营会海报', type: 'image/webp', w: 1920, small: true })
 
   const [led] = await Promise.all([other.ctx.waitForEvent('page'), run(other.page, 'openLED()')])
+  await led.waitForURL(/\/led/)
   await run(other.page, 'scene(scenes.length-1)')
-  await led.waitForTimeout(1200)
-  expect(await run(other.page, "led.getComputedStyle([...led.document.querySelectorAll('#out .picture')].pop()).backgroundImage.startsWith('url(\"blob:')")).toBe(true)
+  await expect.poll(() => led.evaluate(() => getComputedStyle([...document.querySelectorAll('#out .picture')].pop()!).backgroundImage.startsWith('url("blob:')), { timeout: 5000 }).toBe(true)
   await other.ctx.close()
 })
 
@@ -188,4 +193,63 @@ test('layout: LED preview fixed top-left with the songs scrolling under it, tabs
   await page.setViewportSize({ width: 390, height: 844 })
   b = await box()
   expect([b.stage.y < b.side.y, b.side.y < b.body.y, b.hscroll]).toEqual([true, true, false])
+})
+
+test('LED page: draws what the control page sends, keeps its frame through reloads, and reports its heartbeat', async ({ page, context }) => {
+  await openApp(page)
+  await run(page, 'db.songs.forEach(s=>s.on=true);let s=db.songs.find(s=>pages(s).length>3);pick(s.id);go()')
+  const [led] = await Promise.all([context.waitForEvent('page'), run(page, 'openLED()')])
+  await led.waitForURL(/\/led\?c=/)
+  await expect(page.locator('#link')).toContainText('LED 已连接', { timeout: 5000 })
+  const ledText = () => led.evaluate(() => document.querySelector('#out .front')?.textContent || '')
+  await run(page, 'lyric(2)')
+  const page3 = await run(page, 'pages(live)[2].text.replace(/\\s/g,"")')
+  await expect.poll(async () => (await ledText()).replace(/\s/g, '')).toBe(page3)
+
+  // The LED runs on its own thread: a control page busy for 700 ms does not make it skip frames.
+  await led.evaluate(() => { const w = window as any; w.gaps = []; let t = performance.now(); const f = (n: number) => { w.gaps.push(n - t); t = n; requestAnimationFrame(f) }; requestAnimationFrame(f) })
+  await led.waitForTimeout(300)
+  await page.evaluate(() => { const end = performance.now() + 700; while (performance.now() < end) {} })
+  await led.waitForTimeout(300)
+  expect(await led.evaluate(() => Math.max(...(window as any).gaps))).toBeLessThan(100)
+
+  // The control page reloads (or crashes): the LED keeps the frame, then reconnects and follows again.
+  await page.reload()
+  await expect(page.locator('#link')).toContainText('云端已同步', { timeout: 30000 })
+  expect((await ledText()).replace(/\s/g, '')).not.toBe('')
+  await expect(page.locator('#link')).toContainText('LED 已连接', { timeout: 5000 })
+  const pagesBefore = context.pages().length
+  await run(page, 'openLED()') // finds the same window by name; no second LED
+  await page.waitForTimeout(300)
+  expect(context.pages().length).toBe(pagesBefore)
+  await run(page, "project({type:'title',s:{name:'重连之后'}})")
+  await expect.poll(ledText).toContain('重连之后')
+
+  // The LED page reloads: the last frame is back at once, before the control page answers.
+  await led.reload()
+  expect(await ledText()).toContain('重连之后')
+
+  // Another control tab does not drive this LED.
+  const other = await context.newPage()
+  await openApp(other)
+  await run(other, "project({type:'title',s:{name:'别的标签页'}})")
+  await page.waitForTimeout(500)
+  expect(await ledText()).toContain('重连之后')
+  await other.close()
+
+  // The LED closes: the status changes within a few seconds.
+  await led.close()
+  await expect(page.locator('#link')).toContainText('仅预览', { timeout: 5000 })
+})
+
+test('LED page: user pictures it cannot read from this device are sent by the control page', async ({ page, context }) => {
+  await openApp(page)
+  const [led] = await Promise.all([context.waitForEvent('page'), run(page, 'openLED()')])
+  await led.waitForURL(/\/led/)
+  await led.waitForTimeout(500)
+  // A picture that exists only in the control page's memory (as in a private window), shown as the background.
+  await run(page, `(async()=>{const c=document.createElement('canvas');c.width=64;c.height=36;c.getContext('2d').fillRect(0,0,64,36)
+    const b=await new Promise(r=>c.toBlob(r,'image/png')),id='f'.repeat(64)
+    gotImage({id,blob:b});setUserScenes([...userSc,{id,name:'内存图',dark:true}]);scene(scenes.length-1)})()`)
+  await expect.poll(() => led.evaluate(() => getComputedStyle([...document.querySelectorAll('#out .picture')].pop()!).backgroundImage.startsWith('url("blob:')), { timeout: 5000 }).toBe(true)
 })

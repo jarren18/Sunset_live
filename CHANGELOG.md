@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-26 — Phase 2: the LED is its own page
+
+- **打开 LED opens `/led`, a page of its own** that runs on its own thread. Before, the control page drew into the pop-up on its own thread, so anything heavy on the control page (searching, a remote update, editing) could make the LED stutter.
+  - Measured: with the control page blocked for 700 ms, the old pop-up froze for 683 ms; the new LED page's longest frame gap was 17 ms.
+- **Small messages instead of drawing:** the control page sends each frame (its HTML, background and transition settings) over BroadcastChannel, and the LED page draws it with the same transitions. Both use one shared module (`app/src/shared/frame.ts`), so the preview and the LED stay identical; a screenshot test checks the LED against the old pop-up.
+- **Heartbeat:** the LED page sends a heartbeat every second. 「LED 已连接」 now comes from it, and turns back to 「仅预览」 within a few seconds of the LED closing.
+- **Survives reloads and crashes:**
+  - If the control page reloads or crashes, the LED keeps the last frame on screen, then reconnects and follows again.
+  - If the LED page reloads, the last frame comes back at once.
+  - Pressing 打开 LED while the LED is open brings it to the front instead of opening a second one.
+- **Pop-up blocked:** if no LED answers within 5 seconds, a message asks to allow pop-ups.
+- **Pictures load on the LED itself:** built-in backgrounds from the offline cache, user pictures from this device's database (or, if a picture isn't saved there yet, from the control page). The in-memory background copies the control page used to hand the pop-up are gone.
+- One LED per control tab, as before: a second control tab doesn't drive this LED.
+- **Tests:** 2 new browser tests (frames, the frame-gap check, reloads, a second tab, closing, pictures the LED can't read itself) and a unit test for the transition settings. 13 browser tests and 22 others pass.
+
 ## 2026-12-26 — Lyric grid follows the current page
 
 - On 现场, as you go through a song (space / → / ←, or clicking a card), the grid scrolls smoothly so the current page and the next one are always in view.
