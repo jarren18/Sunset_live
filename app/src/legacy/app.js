@@ -1,10 +1,12 @@
 // The control page, moved unchanged from Sunset-Live-v4.html. It is a classic script on purpose: its functions and
 // script-level variables are globals that the inline onclick handlers rely on. Shared logic comes from window.Sunset
 // (app/src/main.ts); Phase 3 replaces this file with Svelte components.
+// db, tab, view, live, idx, prep, storage, cloudText and led live in the shared store (app/src/state/app.svelte.ts);
+// here they are window accessors with the same names. They hold proxies: use plain() before sending them anywhere.
 const bundle=JSON.parse(document.getElementById('pack').textContent)
 let keyStore='sunset.share.'+bundle.id
 // Cloud sync: songs are saved to the shared database, with a copy on this device for offline use.
-let syncW=null,cloud=null,cloudApi='',syncState=null,cloudText='',pushT
+let syncW=null,cloud=null,cloudApi='',syncState=null,pushT
 function newUid(){return Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,'0')).join('')}
 function stamp(){let seen=new Set,fresh=false;for(let s of db.songs){if(!s.uid||seen.has(s.uid)){s.uid=newUid();fresh=true}seen.add(s.uid)}return fresh}
 function keepSync(){if(!syncState)return;let k=keyStore+'#sync';try{localStorage.setItem(k,JSON.stringify(syncState))}catch{}if(storeDB)try{storeDB.transaction('data','readwrite').objectStore('data').put(syncState,k)}catch{}}
@@ -28,7 +30,7 @@ if(!was)state()}
 setInterval(()=>{if(ledSeen&&!ledOn()){ledSeen=0;state()}},1000)
 
 
-const $=id=>document.getElementById(id),{esc,num}=Sunset,cats=['轻松一下','一起嗨','有点心动','有点 Emo','给我力量','青春与回忆'],tabs=['现场','互动','曲库','画面','设置'],modes=['自由点歌','心情点歌','二选一','命运抽歌','猜歌挑战','歌词接龙']
+const $=id=>document.getElementById(id),{esc,num,plain}=Sunset,cats=['轻松一下','一起嗨','有点心动','有点 Emo','给我力量','青春与回忆'],tabs=['现场','互动','曲库','画面','设置'],modes=['自由点歌','心情点歌','二选一','命运抽歌','猜歌挑战','歌词接龙']
 const titles='找自己|稻香|微笑|夏天的风|陪我看日出|普通朋友|阿呆|恋爱ing|平行的冒险|创作很爽|阳光宅男|当你|简单爱|几分之几|小幸运|蒲公英的约定|不就是哭吗|如果可以|花海|与法同行|奔跑的稻草人|倔强|逆光|星辰大海|Kampung Girl 普通人|恒星不忘|知足|当下的星空|生命中的朋友|干杯|如果我们不曾相遇|人醒着不过一万多天'.split('|')
 const base=Sunset.BASE_SONG
 const builtin=['河畔落日','雨林萤火','橙浪夏日','雨夜霓虹','水墨远山','风筝花田','流光舞台','像素营火','海岸列车','极光星湖'],B=builtin.length
@@ -66,15 +68,16 @@ const norm=x=>x.toLowerCase().replace(/\s/g,'')
 extra.forEach((name,i)=>{if(!d.songs.some(s=>norm(s.name)===norm(name)))d.songs.push({...base,id:d.seq++,name,cat:[5,3,5,4,4,2][i],artist:i===1?'DIOR 大颖 × 郭家玮':'DIOR 大颖'})})
 return d}
 const initial=()=>addDior(initial32())
-let db=initial(),tab=0,live=null,prep=1,idx=0,view={type:'home'},prev=null,timer,rolling,filter=-1,pair=[],pageNo=0,category=-1,storage='读取中',storeDB,dirty=false,loaded=false
+db=initial()
+let prev=null,timer,rolling,filter=-1,pair=[],pageNo=0,category=-1,storeDB,dirty=false,loaded=false
 const song=id=>db.songs.find(s=>s.id===+id),btn=(label,fn,cl='')=>'<button class="'+cl+'" onclick="'+fn+'">'+label+'</button>',opt=(arr,val)=>arr.map((a,i)=>'<option value="'+i+'" '+(i==val?'selected':'')+'>'+esc(a)+'</option>').join(''),ids=()=>db.songs.filter(s=>s.on)
 function toast(t){$('toast').textContent=t;clearTimeout(timer);timer=setTimeout(()=>$('toast').textContent='',2400)}
 function save(){
 if(!loaded)return
 try{localStorage.setItem(keyStore,JSON.stringify(db));storage='本机已保存'}catch{storage='请导出备份'}
-if(storeDB)try{let tx=storeDB.transaction('data','readwrite');tx.objectStore('data').put(db,keyStore);tx.oncomplete=()=>{storage='本机已保存';state()};tx.onabort=()=>{storage='请导出备份';state()}}catch{}
+if(storeDB)try{let tx=storeDB.transaction('data','readwrite');tx.objectStore('data').put(plain(db),keyStore);tx.oncomplete=()=>{storage='本机已保存';state()};tx.onabort=()=>{storage='请导出备份';state()}}catch{}
 state()}
-function state(){syncFx();$('link').textContent=storage+' · '+(cloudText?cloudText+' · ':'')+(ledOn()?'LED 已连接':'仅预览')}
+function state(){syncFx();led=ledOn();$('link').textContent=storage+' · '+(cloudText?cloudText+' · ':'')+(ledOn()?'LED 已连接':'仅预览')}
 async function init(){
 let data
 try{storeDB=await new Promise((ok,no)=>{let r=indexedDB.open('SunsetSST1',1);r.onupgradeneeded=()=>r.result.createObjectStore('data');r.onsuccess=()=>ok(r.result);r.onerror=no});data=await new Promise((ok,no)=>{let r=storeDB.transaction('data').objectStore('data').get(keyStore);r.onsuccess=()=>ok(r.result);r.onerror=no})}catch{}
@@ -87,7 +90,7 @@ function startSync(stored){
 cloudApi=/^https?:$/.test(location.protocol)?location.origin:''
 if(!cloudApi)return
 cloud=stored?.cloud||null;syncState=stored
-let init={t:'init',api:cloudApi,cloud,sync:stored,fileH:origin(),local:{name:db.name,songs:db.songs}}
+let init={t:'init',api:cloudApi,cloud,sync:stored,fileH:origin(),local:{name:db.name,songs:plain(db.songs)}}
 syncW=Sunset.startSync(init,onSync)
 document.addEventListener('visibilitychange',()=>syncW.postMessage({t:'visible',v:!document.hidden}))
 for(let ev of ['focus','online'])addEventListener(ev,()=>syncW.postMessage({t:'poke'}))}
@@ -112,7 +115,7 @@ if(box)box.innerHTML=m.error?off:m.songs.map(s=>'<div class="row"><span class="g
 if(pics)pics.innerHTML=m.error?off:m.images.map(i=>'<div class="row"><span class="grow">'+esc(i.name)+'<br><small>删除于 '+when(i.deleted_at)+'</small></span>'+btn('恢复',"restoreImage('"+i.id+"')")+'</div>').join('')||none}
 function restoreSong(uid){syncW?.postMessage({t:'restoreSong',uid})}
 function restoreImage(id){syncW?.postMessage({t:'restoreImage',id})}
-function pushLocal(){if(!syncW)return;clearTimeout(pushT);pushT=setTimeout(()=>syncW.postMessage({t:'local',local:{name:db.name,songs:db.songs}}),300)}
+function pushLocal(){if(!syncW)return;clearTimeout(pushT);pushT=setTimeout(()=>syncW.postMessage({t:'local',local:{name:db.name,songs:plain(db.songs)}}),300)}
 // Changes from other devices wait until no transition or song spin is running, then apply in idle time; the LED is never repainted.
 // Remote edits to the song open in the editor wait in `held` and apply when the editor closes.
 // If the song was saved in the meantime, the server reports a conflict and both versions are kept.
@@ -138,7 +141,7 @@ db.seq=Math.max(db.seq,m.seq||0,nextNo());db.time=Date.now();save()
 if(!song(prep)?.on)prep=ids()[0]?.id
 ready();list();if(tab===2||tab===1&&!document.activeElement?.matches('select'))body();state()
 if(copies.length)toast('同步冲突，已另存《'+copies.join('》《')+'》')
-syncW.postMessage({t:'applied',ok,local:{name:db.name,songs:db.songs},rows:m.late?m.ops.filter(o=>o.row&&ok.includes(o.uid)).map(o=>o.row):undefined})})}
+syncW.postMessage({t:'applied',ok,local:{name:db.name,songs:plain(db.songs)},rows:m.late?m.ops.filter(o=>o.row&&ok.includes(o.uid)).map(o=>o.row):undefined})})}
 function nextNo(){return Math.max(db.seq,...db.songs.map(x=>x.id+1))}
 function move(s,no){let old=s.id;if(old===no)return;let c=db.songs.find(x=>x!==s&&x.id===no);if(c)move(c,nextNo())
 s.id=no;db.played=db.played.map(x=>x===old?no:x);if(prep===old)prep=no;pair=pair.map(x=>x===old?no:x);if(live?.uid===s.uid)live.id=no;db.seq=Math.max(db.seq,no+1)}

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-26 — Phase 3, step 3.0: shared store and tests for the Svelte move
+
+Nothing changes on screen. This prepares the control page to be rebuilt in Svelte, one area at a time.
+- **One shared store** (`app/src/state/app.svelte.ts`, Svelte 5) now holds what the whole screen uses: the library, the current tab, what is on the LED, the live song and page, the song in 预备歌曲, and the save, cloud and LED status. The old page script reads and writes it under the same names, so the Svelte parts that replace it will update by themselves when anything changes.
+- **Copies before leaving the page:** the store's values are reactive proxies, so the library is copied to plain data before it goes to the sync worker or this device's database.
+- **Browser tests use the real buttons and keys** (tabs, the song list search, GO, 编辑, 删除, 打开 LED, the lyric cards) and read state from the store, instead of calling the old script's functions. Three set-ups no user can make on demand (a race while editing, a picture only in memory, another device's pictures) still call page functions, and will move with their areas.
+- **Tests:** 4 new store tests (old-script writes reach Svelte, deep changes too, stable song objects, copies can be sent). 13 browser tests (screenshots unchanged) and 26 others pass.
+
 ## 2026-12-26 — Phase 2: the LED is its own page
 
 - **打开 LED opens `/led`, a page of its own** that runs on its own thread. Before, the control page drew into the pop-up on its own thread, so anything heavy on the control page (searching, a remote update, editing) could make the LED stutter.

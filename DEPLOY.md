@@ -223,16 +223,18 @@ A second site with its own database and picture bucket, on the real Cloudflare l
    | Command | What it runs |
    |---|---|
    | `npm run check` | TypeScript type check |
-   | `npm test` | Unit tests (shared modules), API tests inside Cloudflare's runtime (local D1, R2, Durable Objects), and the multi-device sync simulation |
+   | `npm test` | Unit tests (shared modules), the shared store (Svelte, in a browser-like page), API tests inside Cloudflare's runtime (local D1, R2, Durable Objects), and the multi-device sync simulation |
    | `npm run test:e2e` | Browser tests (Playwright): sync between devices, the editor, offline mode, the LED window, pictures, restore, every button, the layout, and a screenshot comparison of every screen |
    The browser tests use the installed Edge locally and Playwright's Chromium in CI. The screenshot comparison runs only locally (its baselines are Windows screenshots).
    After an intended visual change, update the baselines with `npx playwright test visual --update-snapshots` and check the new images before committing.
+   The browser tests act through the page's buttons and keys, and read state from the shared store (`window.app`), so they keep working while Phase 3 moves the page to Svelte.
 4. Project layout:
    ```
    app/index.html            control page markup
    app/led.html              LED page (/led), drawn by app/src/led/main.ts
-   app/src/main.ts           entry: styles, shared modules, starts the page script
-   app/src/legacy/app.js     the control page script (moved unchanged; replaced by Svelte in Phase 3)
+   app/src/main.ts           entry: styles, shared store, shared modules, starts the page script
+   app/src/state/            the control page's shared store (Svelte 5 runes), used by the page script and the Svelte parts
+   app/src/legacy/app.js     the control page script (being replaced by Svelte, one area at a time, in Phase 3)
    app/src/shared/           song fields, song hash, lyric pages, slide renderer, frame drawing and transitions (unit-tested)
    app/src/sync/             sync engine (runs in a Web Worker)
    app/src/assets/bg/        the 10 built-in backgrounds

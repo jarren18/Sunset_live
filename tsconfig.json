@@ -4,12 +4,12 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
-    "types": ["vite/client"],
+    "types": ["vite/client", "svelte"],
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "isolatedModules": true
   },
-  "include": ["app/src/**/*.ts", "tests/unit/**/*.ts", "*.config.ts"]
+  "include": ["app/src/**/*.ts", "app/src/**/*.svelte", "tests/unit/**/*.ts", "*.config.ts"]
 }
