@@ -16,7 +16,21 @@ export const app = $state({
   storage: '读取中', // 本机已保存 …
   cloudText: '', // 云端已同步 …
   led: false, // an LED window is connected
+  message: '', // the toast at the bottom
 })
+
+export const TABS = ['现场', '互动', '曲库', '画面', '设置']
+
+// Shows a short message at the bottom for 2.4 s.
+let messageT: ReturnType<typeof setTimeout> | undefined
+export function toast(t: string) {
+  app.message = t
+  clearTimeout(messageT)
+  messageT = setTimeout(() => { app.message = '' }, 2400)
+}
+
+// Calls a function of the old page script (render, config …) until that part moves to Svelte too.
+export const legacy = (name: string, ...args: unknown[]) => (window as any)[name]?.(...args)
 
 export const plain = <T>(v: T): T => $state.snapshot(v) as T
 

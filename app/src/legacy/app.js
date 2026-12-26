@@ -1,8 +1,9 @@
 // The control page, moved unchanged from Sunset-Live-v4.html. It is a classic script on purpose: its functions and
 // script-level variables are globals that the inline onclick handlers rely on. Shared logic comes from window.Sunset
 // (app/src/main.ts); Phase 3 replaces this file with Svelte components.
-// db, tab, view, live, idx, prep, storage, cloudText and led live in the shared store (app/src/state/app.svelte.ts);
+// db, tab, view, live, idx, prep, storage, cloudText, led and message live in the shared store (app/src/state/app.svelte.ts);
 // here they are window accessors with the same names. They hold proxies: use plain() before sending them anywhere.
+// The top bar and the toast are Svelte (app/src/ui/TopBar.svelte, Toast.svelte) and follow the store by themselves.
 const bundle=JSON.parse(document.getElementById('pack').textContent)
 let keyStore='sunset.share.'+bundle.id
 // Cloud sync: songs are saved to the shared database, with a copy on this device for offline use.
@@ -30,7 +31,7 @@ if(!was)state()}
 setInterval(()=>{if(ledSeen&&!ledOn()){ledSeen=0;state()}},1000)
 
 
-const $=id=>document.getElementById(id),{esc,num,plain}=Sunset,cats=['轻松一下','一起嗨','有点心动','有点 Emo','给我力量','青春与回忆'],tabs=['现场','互动','曲库','画面','设置'],modes=['自由点歌','心情点歌','二选一','命运抽歌','猜歌挑战','歌词接龙']
+const $=id=>document.getElementById(id),{esc,num,plain}=Sunset,cats=['轻松一下','一起嗨','有点心动','有点 Emo','给我力量','青春与回忆'],modes=['自由点歌','心情点歌','二选一','命运抽歌','猜歌挑战','歌词接龙']
 const titles='找自己|稻香|微笑|夏天的风|陪我看日出|普通朋友|阿呆|恋爱ing|平行的冒险|创作很爽|阳光宅男|当你|简单爱|几分之几|小幸运|蒲公英的约定|不就是哭吗|如果可以|花海|与法同行|奔跑的稻草人|倔强|逆光|星辰大海|Kampung Girl 普通人|恒星不忘|知足|当下的星空|生命中的朋友|干杯|如果我们不曾相遇|人醒着不过一万多天'.split('|')
 const base=Sunset.BASE_SONG
 const builtin=['河畔落日','雨林萤火','橙浪夏日','雨夜霓虹','水墨远山','风筝花田','流光舞台','像素营火','海岸列车','极光星湖'],B=builtin.length
@@ -69,15 +70,15 @@ extra.forEach((name,i)=>{if(!d.songs.some(s=>norm(s.name)===norm(name)))d.songs.
 return d}
 const initial=()=>addDior(initial32())
 db=initial()
-let prev=null,timer,rolling,filter=-1,pair=[],pageNo=0,category=-1,storeDB,dirty=false,loaded=false
+let prev=null,rolling,filter=-1,pair=[],pageNo=0,category=-1,storeDB,dirty=false,loaded=false
 const song=id=>db.songs.find(s=>s.id===+id),btn=(label,fn,cl='')=>'<button class="'+cl+'" onclick="'+fn+'">'+label+'</button>',opt=(arr,val)=>arr.map((a,i)=>'<option value="'+i+'" '+(i==val?'selected':'')+'>'+esc(a)+'</option>').join(''),ids=()=>db.songs.filter(s=>s.on)
-function toast(t){$('toast').textContent=t;clearTimeout(timer);timer=setTimeout(()=>$('toast').textContent='',2400)}
+function toast(t){Sunset.toast(t)}
 function save(){
 if(!loaded)return
 try{localStorage.setItem(keyStore,JSON.stringify(db));storage='本机已保存'}catch{storage='请导出备份'}
 if(storeDB)try{let tx=storeDB.transaction('data','readwrite');tx.objectStore('data').put(plain(db),keyStore);tx.oncomplete=()=>{storage='本机已保存';state()};tx.onabort=()=>{storage='请导出备份';state()}}catch{}
 state()}
-function state(){syncFx();led=ledOn();$('link').textContent=storage+' · '+(cloudText?cloudText+' · ':'')+(ledOn()?'LED 已连接':'仅预览')}
+function state(){led=ledOn()}
 async function init(){
 let data
 try{storeDB=await new Promise((ok,no)=>{let r=indexedDB.open('SunsetSST1',1);r.onupgradeneeded=()=>r.result.createObjectStore('data');r.onsuccess=()=>ok(r.result);r.onerror=no});data=await new Promise((ok,no)=>{let r=storeDB.transaction('data').objectStore('data').get(keyStore);r.onsuccess=()=>ok(r.result);r.onerror=no})}catch{}
@@ -165,9 +166,8 @@ function rows(){
 $('fxrows').innerHTML=draftFx.map(([e,m,d],i)=>'<div class="fxrow"><b>'+roles[i]+'</b><select aria-label="效果" onchange="draftFx['+i+'][0]=+this.value;if(!draftFx['+i+'][1])draftFx['+i+'][1]=300;rows();previewFx('+i+')">'+opt(effects,e)+'</select><select aria-label="方向" '+([3,4].includes(e)?'':'disabled')+' onchange="draftFx['+i+'][2]=+this.value;previewFx('+i+')">'+opt(['向左','向右','向上','向下'],d)+'</select><input aria-label="毫秒" type="number" min="0" max="2000" step="10" '+(e?'':'disabled')+' value="'+(e?m:0)+'" onchange="this.value=draftFx['+i+'][1]=Math.max(0,Math.min(2000,+this.value))">'+btn('▶','previewFx('+i+')')+'</div>').join('')
 let n=Object.keys(presets).find(n=>presets[n].every(([e,m],i)=>draftFx[i][0]===e&&draftFx[i][1]===m&&!draftFx[i][2]))
 $('fxpanel').querySelectorAll('[onclick^="preset"]').forEach(b=>b.classList.toggle('active',b.textContent===n))}
-function useFx(){db.fx=draftFx;db.motion=$('fxenabled').checked;commit();syncFx();$('fxpanel').close();toast('转场已保存')}
-function syncFx(){$('fxkill').textContent=db.motion?'停用动画':'恢复动画';$('fxkill').classList.toggle('warn',!db.motion)}
-function offFx(){db.motion=!db.motion;commit();syncFx();if(!db.motion){{Sunset.finishAll($('screen'));ledPost({t:'finish'})}}}
+function useFx(){db.fx=draftFx;db.motion=$('fxenabled').checked;commit();$('fxpanel').close();toast('转场已保存')}
+function offFx(){db.motion=!db.motion;commit();if(!db.motion){{Sunset.finishAll($('screen'));ledPost({t:'finish'})}}}
 function previewFx(i){
 let t=++trial,el=$('tryframe'),song={name:'夕阳清唱'},a={type:'home'},b={type:'title',s:{name:'夏天的风'}}
 if(i===0){a={type:'lyrics',text:'试投歌词　第一句'};b={type:'lyrics',text:'试投歌词　下一句'}}
@@ -218,7 +218,7 @@ let r=box.getBoundingClientRect(),m=24,top=a.getBoundingClientRect().top,bot=n.g
 let d=i===0?-box.scrollTop:bot>r.bottom-m?Math.min(bot-r.bottom+m,top-r.top-m):top<r.top+m?top-r.top-m:0 // page 1: back to the top, with the song name and buttons
 if(d)box.scrollBy({top:d,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}
 function jump(x){let p=pages(live),i=p.findIndex(a=>typeof x==='number'?a.part===x:x.test(a.label));if(i<0)return toast('没有对应段落');lyric(i)}
-function render(){$('nav').innerHTML=tabs.map((t,i)=>btn(t,'tab='+i+';render()',tab===i?'active':'')).join('');ready();list();body();state()}
+function render(){ready();list();body();state()}
 function demo(){let s={...base,id:0,name:'歌词试投',lyrics:'[Verse]\n夕阳落在窗边\n我们轻轻唱一遍\n[Chorus]\n今天和你一起唱过的这一首歌\n明天还记得吗'};project({type:'title',s});live=s;idx=-1;lyric(0)}
 function body(){
 let html='',pg=pages(live)

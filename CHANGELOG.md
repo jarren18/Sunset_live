@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-26 — Phase 3, step 3.1: the top bar in Svelte
+
+Nothing changes on screen: the screenshots of every screen match.
+- **The top bar is a Svelte component** (`app/src/ui/TopBar.svelte`): the name, the tabs, 转场, 停用动画 / 恢复动画, the status text (本机已保存 · 云端已同步 · LED 已连接) and 打开 LED ↗. It follows the shared store, so the active tab, the status and the animation button update by themselves; the old page script no longer redraws them.
+- **The toast message at the bottom is a Svelte component** (`app/src/ui/Toast.svelte`), shown for 2.4 s as before.
+- The old page script lost the code that drew these (the tab buttons, the status text, the animation button, the toast timer).
+- **Type check now covers Svelte files** (`npm run check`).
+- **Size:** the control page's script is 28 KB compressed, up from 15 KB (the Svelte runtime). It is cached after the first visit and works offline as before.
+- **Tests:** 6 new component tests (buttons and order, tabs, status text, the animation button, the toast timing) and a new browser test (停用动画 back and forth, a toast showing and hiding). 14 browser tests and 32 others pass.
+
 ## 2026-12-26 — Phase 3, step 3.0: shared store and tests for the Svelte move
 
 Nothing changes on screen. This prepares the control page to be rebuilt in Svelte, one area at a time.

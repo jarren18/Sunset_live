@@ -7,7 +7,7 @@ test.describe('@visual same look', () => {
   test.skip(!!process.env.CI, 'baselines are Windows screenshots')
 
   const shot = async (page: Page, name: string) => {
-    await page.evaluate(() => { document.getElementById('toast')!.textContent = '' })
+    await page.evaluate(() => { (window as any).app.message = '' })
     await page.waitForTimeout(700)
     await expect(page).toHaveScreenshot(name + '.png', { fullPage: true, mask: [page.locator('#link')] })
   }
