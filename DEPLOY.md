@@ -210,6 +210,10 @@ A second site with its own database and picture bucket, on the real Cloudflare l
    | Deploy command | `npx wrangler d1 migrations apply DB --remote --env staging && npx wrangler deploy --env staging` |
 4. To try a change: push it to the `staging` branch, wait for the build, then test on `https://sunset-live-staging.<your-subdomain>.workers.dev`.
    Merge into `main` only after it works there.
+5. To run the browser tests against staging (never against the live site: they edit the shared song list):
+   `E2E_BASE_URL=https://sunset-live-staging.sunset-live.workers.dev npx playwright test --project app --no-deps`
+   (PowerShell: `$env:E2E_BASE_URL='https://sunset-live-staging.sunset-live.workers.dev'; npx playwright test --project app --no-deps`).
+   The screenshot tests are skipped there: the 设置 page shows the site's own address.
 
 ## Local development
 

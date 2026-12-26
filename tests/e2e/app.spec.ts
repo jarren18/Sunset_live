@@ -84,11 +84,14 @@ test('a background picture added on one device shows on another and on its LED',
     const x = c.getContext('2d')!, g = x.createLinearGradient(0, 0, 4000, 2250)
     g.addColorStop(0, '#f6c445'); g.addColorStop(1, '#2a6fdb'); x.fillStyle = g; x.fillRect(0, 0, 4000, 2250)
     for (let i = 0; i < 3000; i++) { x.fillStyle = `hsl(${(i * 37) % 360},70%,60%)`; x.fillRect((i * 997) % 4000, (i * 613) % 2250, 30, 30) }
+    x.fillStyle = '#' + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0'); x.fillRect(0, 0, 200, 200) // unique per run: same pictures are stored once
     return c.toDataURL('image/jpeg', 0.95)
   })
   await run(page, 'tab=3;render()')
   await page.locator('#imgfile').setInputFiles({ name: '营会海报.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpg.split(',')[1], 'base64') })
   await expect.poll(() => run(other.page, 'userSc.length'), { timeout: 15000 }).toBe(before + 1)
+  // The list arrives first, then the file (instant locally, about half a second from a deployed site).
+  await expect.poll(() => run(other.page, 'userUrl.has(userSc[userSc.length-1].id)'), { timeout: 15000 }).toBe(true)
   const info = await run(other.page, `(async()=>{const u=userSc[userSc.length-1],b=await(await fetch(userUrl.get(u.id))).blob(),bm=await createImageBitmap(b);return {name:u.name,type:b.type,w:bm.width,small:b.size<600000}})()`)
   expect(info).toEqual({ name: '营会海报', type: 'image/webp', w: 1920, small: true })
 
