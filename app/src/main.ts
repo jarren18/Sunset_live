@@ -16,6 +16,7 @@ import { app, bridge, plain, toast, pages } from './state/app.svelte'
 import TopBar from './ui/TopBar.svelte'
 import Toast from './ui/Toast.svelte'
 import Songs from './ui/Songs.svelte'
+import Stage from './ui/Stage.svelte'
 
 bridge(window)
 Object.assign(window, {
@@ -29,6 +30,7 @@ Object.assign(window, {
 mount(TopBar, { target: document.querySelector('header')! })
 mount(Toast, { target: document.getElementById('toast')! })
 mount(Songs, { target: document.querySelector('aside')! })
+mount(Stage, { target: document.querySelector('main')!, anchor: document.querySelector('aside')! })
 
 const page = document.createElement('script')
 page.src = legacyUrl

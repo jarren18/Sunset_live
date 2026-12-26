@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-26 — Phase 3, step 3.3: LED 当前画面 in Svelte
+
+Nothing changes on screen: the screenshots of every screen match.
+- **LED 当前画面 is a Svelte component** (`app/src/ui/Stage.svelte`): the title and what is on the LED (HOME, LYRICS …), the background buttons ‹ › with the background's name, 逐首轮换 / 手动换景, and 主背景 H, 纯背景, 撤回, 黑屏.
+- **The preview frame itself is still drawn by the same code as before**, which the LED page shares, so what the audience sees is drawn exactly as before. The component only owns the labels and buttons around it.
+- The background names (built-in and added by users) are in the shared store, so a picture added or renamed on another device updates the button by itself.
+- **Tests:** 5 new component tests and a new browser test that clicks every preview button and checks the LED window follows (backgrounds, 主背景, 黑屏, 纯背景, 撤回, 逐首轮换, opening 画面). 16 browser tests and 43 others pass.
+
 ## 2026-12-26 — Tab icon
 
 - **The sunset icon** (`app/public/favicon.svg`, from `svg/gemini-svg.svg`) now shows in the browser tab of the control page and the LED page. It is part of the offline copy too. Nothing else changes on screen.

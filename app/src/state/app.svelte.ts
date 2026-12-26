@@ -22,6 +22,7 @@ export const app = $state({
   led: false, // an LED window is connected
   message: '', // the toast at the bottom
   search: '', // the song list's search box
+  scenes: [] as string[], // background names: the 10 built-in ones, then the ones users added
 })
 
 export const TABS = ['现场', '互动', '曲库', '画面', '设置']

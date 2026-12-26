@@ -234,7 +234,7 @@ A second site with its own database and picture bucket, on the real Cloudflare l
    app/led.html              LED page (/led), drawn by app/src/led/main.ts
    app/src/main.ts           entry: styles, shared store, shared modules, starts the page script
    app/src/state/            the control page's shared store (Svelte 5 runes), used by the page script and the Svelte parts
-   app/src/ui/               the Svelte parts of the control page (so far: top bar, toast, song list)
+   app/src/ui/               the Svelte parts of the control page (so far: top bar, toast, song list, LED preview buttons)
    app/src/legacy/app.js     the control page script (being replaced by Svelte, one area at a time, in Phase 3)
    app/src/shared/           song fields, song hash, lyric pages, slide renderer, frame drawing and transitions (unit-tested)
    app/src/sync/             sync engine (runs in a Web Worker)

@@ -1,0 +1,54 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { mount, unmount, flushSync } from 'svelte'
+import { app } from '../../app/src/state/app.svelte'
+import Stage from '../../app/src/ui/Stage.svelte'
+
+// LED 当前画面: the labels follow the store, the buttons call the page, and the preview frame is left to the page
+// script (what it draws inside #screen stays when anything else changes).
+describe('LED preview and its buttons', () => {
+  let main: HTMLElement, c: ReturnType<typeof mount>
+  const calls: unknown[][] = []
+  beforeEach(() => {
+    calls.length = 0
+    for (const f of ['scene', 'cycle', 'send', 'undo', 'render']) (window as any)[f] = (...a: unknown[]) => calls.push([f, ...a])
+    Object.assign(app, { loaded: true, tab: 0, view: { type: 'home' }, scenes: ['河畔落日', '雨林萤火', '营会海报'], db: { version: 1, theme: 1, cycle: false } })
+    main = document.createElement('main'); document.body.append(main)
+    c = mount(Stage, { target: main }); flushSync()
+  })
+  afterEach(() => { unmount(c); main.remove() })
+  const q = (s: string) => main.querySelector(s) as HTMLElement
+  const buttons = () => [...main.querySelectorAll('button')]
+
+  it('has the same labels and buttons', () => {
+    expect(q('#stagebox b').textContent).toBe('●　LED 当前画面')
+    expect(buttons().map(b => b.textContent)).toEqual(['‹', '02 雨林萤火', '›', '手动换景', '主背景 H', '纯背景', '撤回', '黑屏'])
+    expect(q('#status').textContent).toBe('HOME')
+    expect(q('#cycle').className).toBe('')
+  })
+
+  it('labels follow what is on the LED, the background and 逐首轮换', () => {
+    app.view = { type: 'lyrics', text: '…' }; app.db.theme = 2; app.db.cycle = true; flushSync()
+    expect([q('#status').textContent, q('#which').textContent, q('#cycle').textContent, q('#cycle').className]).toEqual(['LYRICS', '03 营会海报', '逐首轮换 ✓', 'active'])
+    app.scenes = ['河畔落日', '雨林萤火', '营会海报（新名）']; flushSync()
+    expect(q('#which').textContent).toBe('03 营会海报（新名）')
+  })
+
+  it('buttons call the page', () => {
+    for (const b of buttons()) b.click()
+    expect(calls).toEqual([['scene', 0], ['render'], ['scene', 2], ['cycle'], ['send', 'home'], ['send', 'blank'], ['undo'], ['send', 'black']])
+    expect(app.tab).toBe(3) // the background name opens 画面
+  })
+
+  it('leaves the preview frame to the page script', () => {
+    const drawn = document.createElement('div'); drawn.className = 'stage'; q('#screen').append(drawn)
+    q('#screen').style.aspectRatio = '7/4'
+    app.view = { type: 'title' }; app.db.theme = 0; app.db.cycle = true; flushSync()
+    expect(q('#screen').firstElementChild).toBe(drawn)
+    expect(q('#screen').style.aspectRatio).toBe('7 / 4')
+  })
+
+  it('empty labels until the library has loaded', () => {
+    app.loaded = false; flushSync()
+    expect([q('#status').textContent, q('#which').textContent, q('#cycle').textContent]).toEqual(['', '', ''])
+  })
+})

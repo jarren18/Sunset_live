@@ -1,9 +1,10 @@
 // The control page, moved unchanged from Sunset-Live-v4.html. It is a classic script on purpose: its functions and
 // script-level variables are globals that the inline onclick handlers rely on. Shared logic comes from window.Sunset
 // (app/src/main.ts); Phase 3 replaces this file with Svelte components.
-// db, tab, view, live, idx, prep, loaded, storage, cloudText, led, message and search live in the shared store (app/src/state/app.svelte.ts);
+// db, tab, view, live, idx, prep, loaded, scenes, storage, cloudText, led, message and search live in the shared store (app/src/state/app.svelte.ts);
 // here they are window accessors with the same names. They hold proxies: use plain() before sending them anywhere.
-// The top bar, the toast and the song list are Svelte (app/src/ui/) and follow the store by themselves.
+// The top bar, the toast, the song list and the LED preview's buttons are Svelte (app/src/ui/) and follow the store by
+// themselves. The preview frame itself (#screen) is still drawn here, by paint().
 const bundle=JSON.parse(document.getElementById('pack').textContent)
 let keyStore='sunset.share.'+bundle.id
 // Cloud sync: songs are saved to the shared database, with a copy on this device for offline use.
@@ -36,7 +37,8 @@ const titles='找自己|稻香|微笑|夏天的风|陪我看日出|普通朋友|
 const base=Sunset.BASE_SONG
 const builtin=['河畔落日','雨林萤火','橙浪夏日','雨夜霓虹','水墨远山','风筝花田','流光舞台','像素营火','海岸列车','极光星湖'],B=builtin.length
 // Backgrounds users add (shared through the cloud) come after the built-in ten. A scene's CSS class is tied to the image, not its position.
-let scenes=[...builtin],userSc=[],userUrl=new Map,cssDirty=false
+scenes=[...builtin]
+let userSc=[],userUrl=new Map,cssDirty=false
 function scClass(t){if(t<B)return 'sc'+t;let u=userSc[t-B];return u?'su'+u.id.slice(0,16):'sc0'}
 function darkScene(t){return t<B?[1,3,6,7,9].includes(t):!!userSc[t-B]?.dark}
 function pin(){db.img=db.theme>=B?userSc[db.theme-B]?.id||null:null}
@@ -45,7 +47,7 @@ let id=db.theme>=B?db.img||userSc[db.theme-B]?.id:null
 userSc=list;scenes=[...builtin,...list.map(x=>x.name)]
 if(id){let i=list.findIndex(x=>x.id===id),t=i<0?0:B+i;if(t!==db.theme){db.theme=t;pin();save()}}
 else if(db.theme>=scenes.length){db.theme=0;save()}
-syncScene();if(tab===3){let g=document.querySelector('.gallery');if(g)g.outerHTML=gallery()}}
+if(tab===3){let g=document.querySelector('.gallery');if(g)g.outerHTML=gallery()}}
 function gotImage(m){if(userUrl.has(m.id))return;let url=URL.createObjectURL(m.blob);userUrl.set(m.id,url);new Image().src=url;sceneCssSoon()}
 // Style changes wait until no transition is running, like other remote changes. Rules for deleted images stay, so a picture on the LED never blanks.
 function sceneCssSoon(){if(cssDirty)return;cssDirty=true;still(()=>{cssDirty=false;let css='';for(let [id,url] of userUrl)css+='.su'+id.slice(0,16)+'{background-image:url('+url+')}\n'
@@ -60,8 +62,7 @@ if(files.length)toast('正在压缩并上传背景图…')}
 function removeImage(id){if(syncW&&confirm('删除这张背景图？所有设备都会删除，30 天内可在「最近删除的背景」恢复。'))syncW.postMessage({t:'delImage',id})}
 function gallery(){return '<div class="gallery">'+scenes.map((t,i)=>{let u=userSc[i-B];return btn('<i class="'+scClass(i)+'"></i>'+num(i+1)+'　'+esc(t)+(u?'<span class="x" title="删除这张背景图" onclick="event.stopPropagation();removeImage(\''+u.id+'\')">✕</span>':''),'scene('+i+')',i===db.theme?'active':'')}).join('')+btn('<i class="add">＋</i>添加背景图',"$('imgfile').click()")+'<input id="imgfile" hidden type="file" accept="image/*" multiple onchange="addImages(this)"></div>'}
 function scene(i){let n=scenes.length;db.theme=(i%n+n)%n;pin();commit();paint();if(tab===3){document.querySelectorAll('.gallery button').forEach((b,j)=>b.classList.toggle('active',j===db.theme))}}
-function cycle(){db.cycle=!db.cycle;commit();syncScene()}
-function syncScene(){$('which').textContent=num(db.theme+1)+' '+(scenes[db.theme]||'');$('cycle').textContent=db.cycle?'逐首轮换 ✓':'手动换景';$('cycle').classList.toggle('active',!!db.cycle)}
+function cycle(){db.cycle=!db.cycle;commit()}
 const initial32=()=>({version:1,seq:33,played:[],theme:0,cycle:false,ratio:2,size:10,motion:true,name:'三圣佛堂 · 第20届青少年欢喜成长营',songs:titles.map((name,i)=>({...base,id:i+1,name,cat:[7,11,16,19,25,32].findIndex(v=>i<v)}))})
 function addDior(d){
 const extra=['大人的快乐','过了几天','有天会再相见','花期不同','Proud of Myself','给我的 Crush']
@@ -178,8 +179,8 @@ setTimeout(()=>{if(t===trial&&$('fxpanel').open)drawFrame(el,slide(b),b,i===2?(d
 function drawFrame(el,html,v=view,theme=db.theme,custom=null){Sunset.drawFrame(el,html,v,{cls:scClass(theme),ratio:db.ratio,motion:db.motion,rules:rules(),custom,warm:el&&el.id!=='tryframe'?scenes.map((_,i)=>scClass(i)):null})}
 
 
-function paint(){syncScene();
-let html=slide(view);$('screen').style.aspectRatio=db.ratio===2?'7/4':db.ratio?'2/1':'16/9';$('screen').style.setProperty('--ar',db.ratio===2?1.75:db.ratio?2:16/9);drawFrame($('screen'),html);$('status').textContent=view.type.toUpperCase()
+function paint(){
+let html=slide(view);$('screen').style.aspectRatio=db.ratio===2?'7/4':db.ratio?'2/1':'16/9';$('screen').style.setProperty('--ar',db.ratio===2?1.75:db.ratio?2:16/9);drawFrame($('screen'),html)
 ledFrame(html);state()}
 
 // Opened without a link back to this page (noopener), so the browser runs it on its own thread: a busy control page
