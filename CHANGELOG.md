@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-26 — Lyric grid follows the current page
+
+- On 现场, as you go through a song (space / → / ←, or clicking a card), the grid scrolls smoothly so the current page and the next one are always in view.
+- It scrolls only when they get near the edge, so your own scrolling is left alone. Going back to page 1 scrolls to the top, showing the song name and buttons again.
+- Phones keep the old behaviour (the whole page scrolls just enough to show the current card).
+
 ## 2026-12-26 — LED preview fixed at the top left
 
 - **Left column (30%):** LED 当前画面 and its buttons stay fixed at the top. 预备歌曲 and the song list scroll under it.

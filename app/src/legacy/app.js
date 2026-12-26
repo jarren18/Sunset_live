@@ -264,7 +264,13 @@ if(db.cycle&&live&&live.id!==s.id){db.theme=(db.theme+1)%scenes.length;pin()}
 project({type:'title',s:{...s}});live={...s};idx=-1;if(!db.played.includes(prep))db.played.push(prep);commit();tab=0;render()}
 function lyric(i){let pg=pages(live);if(!pg[i])return toast(pg.length?'已到首尾':'请先选歌并补充歌词')
 project({type:'lyrics',text:pg[i].text,s:live});idx=i;let cards=document.querySelectorAll('.tile')
-if(tab===0&&$('cursorPage')&&cards.length===pg.length){$('cursorPage').textContent=(i+1)+' / '+pg.length;cards.forEach((n,j)=>{n.classList.toggle('active',j===i);n.classList.toggle('next',j===i+1)})}else{tab=0;render()}document.querySelectorAll('.tile')[i]?.scrollIntoView({block:'nearest'})}
+if(tab===0&&$('cursorPage')&&cards.length===pg.length){$('cursorPage').textContent=(i+1)+' / '+pg.length;cards.forEach((n,j)=>{n.classList.toggle('active',j===i);n.classList.toggle('next',j===i+1)})}else{tab=0;render()}follow(i)}
+// Keeps the current lyric card and the next one in view, scrolling the tab content smoothly only when they get near its edge.
+function follow(i){let c=document.querySelectorAll('.tile'),a=c[i];if(!a)return;let n=c[i+1]||a,box=$('body')
+if(box.scrollHeight<=box.clientHeight){a.scrollIntoView({block:'nearest'});return} // phones: the page scrolls, not the tab content
+let r=box.getBoundingClientRect(),m=24,top=a.getBoundingClientRect().top,bot=n.getBoundingClientRect().bottom
+let d=i===0?-box.scrollTop:bot>r.bottom-m?Math.min(bot-r.bottom+m,top-r.top-m):top<r.top+m?top-r.top-m:0 // page 1: back to the top, with the song name and buttons
+if(d)box.scrollBy({top:d,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}
 function jump(x){let p=pages(live),i=p.findIndex(a=>typeof x==='number'?a.part===x:x.test(a.label));if(i<0)return toast('没有对应段落');lyric(i)}
 function render(){$('nav').innerHTML=tabs.map((t,i)=>btn(t,'tab='+i+';render()',tab===i?'active':'')).join('');ready();list();body();state()}
 function demo(){let s={...base,id:0,name:'歌词试投',lyrics:'[Verse]\n夕阳落在窗边\n我们轻轻唱一遍\n[Chorus]\n今天和你一起唱过的这一首歌\n明天还记得吗'};project({type:'title',s});live=s;idx=-1;lyric(0)}

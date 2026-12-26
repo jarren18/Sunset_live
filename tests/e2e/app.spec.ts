@@ -140,6 +140,27 @@ test('every button works without page errors, and the shortcuts too', async ({ p
   expect(errors).toEqual([])
 })
 
+test('the lyric grid follows the current page: it and the next card stay in view, forwards and back', async ({ page }) => {
+  await openApp(page)
+  await run(page, 'db.songs.forEach(s=>s.on=true);let s=db.songs.reduce((a,b)=>pages(b).length>pages(a).length?b:a);pick(s.id);go()')
+  const n = await run(page, 'pages(live).length')
+  expect(n).toBeGreaterThan(20)
+  const inView = (i: number) => run(page, `(()=>{const r=$('body').getBoundingClientRect(),c=document.querySelectorAll('.tile'),a=c[${i}].getBoundingClientRect(),b=(c[${i}+1]||c[${i}]).getBoundingClientRect();return a.top>=r.top&&b.bottom<=r.bottom})()`)
+  // Space from the song title goes to page 1, then on; ← goes back.
+  for (let i = 0; i < n; i++) {
+    await page.keyboard.press('Space')
+    await expect.poll(() => run(page, 'idx')).toBe(i)
+    await expect.poll(() => inView(i), { timeout: 3000 }).toBe(true)
+  }
+  expect(await run(page, "$('body').scrollTop")).toBeGreaterThan(0)
+  for (let i = n - 2; i >= 0; i--) {
+    await page.keyboard.press('ArrowLeft')
+    await expect.poll(() => run(page, 'idx')).toBe(i)
+    await expect.poll(() => inView(i), { timeout: 3000 }).toBe(true)
+  }
+  await expect.poll(() => run(page, "$('body').scrollTop"), { timeout: 3000 }).toBe(0)
+})
+
 test('layout: LED preview fixed top-left with the songs scrolling under it, tabs 70% on the right; one column on phones', async ({ page }) => {
   await openApp(page)
   const box = async () => run(page, `({side:document.querySelector('aside').getBoundingClientRect().toJSON(),stage:$('stagebox').getBoundingClientRect().toJSON(),body:$('body').getBoundingClientRect().toJSON(),hscroll:document.documentElement.scrollWidth>innerWidth,pageScroll:document.documentElement.scrollHeight>innerHeight})`)
