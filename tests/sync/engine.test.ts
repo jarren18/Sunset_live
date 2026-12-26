@@ -1,132 +1,77 @@
-// Runs the Worker + D1 locally (wrangler dev), then exercises the API and the in-page sync engine
-// (extracted from Sunset-Live-v4.html) as two separate devices.
-import { test, before, after } from 'node:test'
+// @ts-nocheck — ported device simulation; typed checks live in tests/unit and tests/worker
+// The real sync engine (app/src/sync/engine.ts) as several simulated devices against a local `wrangler dev`.
+// Each device mirrors what the page does with the engine's messages (applyRemote), minus the DOM.
+import { afterAll, beforeAll, test } from 'vitest'
 import assert from 'node:assert/strict'
-import { spawn, execSync } from 'node:child_process'
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { spawn, execSync, type ChildProcess } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { syncEngine, type EngineDeps } from '../../app/src/sync/engine'
+import { songHash } from '../../app/src/shared/songHash'
 
 const PORT = 8799, API = `http://127.0.0.1:${PORT}`
 const state = mkdtempSync(join(tmpdir(), 'sunset-d1-'))
-let dev
-const DB_ID = /"database_id":\s*"([^"]+)"/.exec(readFileSync('wrangler.jsonc', 'utf8'))[1]
+let dev: ChildProcess
 
-before(async () => {
-  execSync(`npx wrangler d1 migrations apply DB --local --persist-to "${state}"`, { stdio: 'ignore', shell: true })
-  dev = spawn(`npx wrangler dev --port ${PORT} --ip 127.0.0.1 --persist-to "${state}" --show-interactive-dev-session=false`, { shell: true, detached: process.platform !== 'win32', stdio: ['pipe', 'ignore', 'ignore'] }) // wrangler stops when stdin closes
+beforeAll(async () => {
+  execSync(`npx wrangler d1 migrations apply DB --local --persist-to "${state}"`, { stdio: 'ignore' })
+  // wrangler stops when its stdin closes, so it gets a pipe that stays open
+  dev = spawn(`npx wrangler dev --port ${PORT} --ip 127.0.0.1 --persist-to "${state}" --show-interactive-dev-session=false`, { shell: true, detached: process.platform !== 'win32', stdio: ['pipe', 'ignore', 'ignore'] })
   for (let i = 0; i < 120; i++) {
     try { if ((await fetch(API + '/api/health')).ok) return } catch {}
     await new Promise(r => setTimeout(r, 500))
   }
   throw Error('wrangler dev did not start')
 })
-after(() => {
+afterAll(() => {
+  sockets.forEach(ws => ws.close())
   if (process.platform === 'win32') execSync(`taskkill /pid ${dev.pid} /T /F`, { stdio: 'ignore' })
-  else process.kill(-dev.pid) // whole process group: shell + wrangler + workerd
+  else process.kill(-dev.pid!) // whole process group: shell + wrangler + workerd
   try { rmSync(state, { recursive: true, force: true }) } catch {}
 })
 
 const base = { artist: '', key: '', bpm: '', lead: '', note: '', lyrics: '', lines: 2, on: true, ask: true, draw: true, manual: false }
-const song = (uid, no, name, extra = {}) => ({ ...base, uid, no, name, cat: 0, ...extra })
-const post = (path, body, key) => fetch(API + path, {
-  method: 'POST', headers: { 'content-type': 'application/json', ...(key ? { authorization: 'Bearer ' + key } : {}) }, body: JSON.stringify(body),
-}).then(async r => ({ status: r.status, body: await r.json() }))
+// A stand-in WebP file: the server checks only the signature and size.
+const webp = (fill: number, n = 2000) => { const b = new Uint8Array(n).fill(fill); b.set([...'RIFF'].map(c => c.charCodeAt(0))); b.set([...'WEBP'].map(c => c.charCodeAt(0)), 8); return b }
 
-test('serves the app and health check', async () => {
-  const page = await fetch(API + '/')
-  assert.equal(page.status, 200)
-  assert.match(await page.text(), /夕阳清唱/)
-  assert.deepEqual(await (await fetch(API + '/api/health')).json(), { ok: true })
-})
+// Timers are unref'd and sockets tracked so the test process can exit. Without WebSocket, a device can only poll.
+const sockets = new Set<WebSocket>()
+class TrackedSocket extends WebSocket { constructor(...a: ConstructorParameters<typeof WebSocket>) { super(...a); sockets.add(this) } }
+const unref = (t: any) => (t.unref?.(), t)
+const liveDeps: EngineDeps = {
+  setTimeout: (f, ms) => unref(setTimeout(f, ms)), clearTimeout: t => clearTimeout(t), setInterval: (f, ms) => unref(setInterval(f, ms)),
+  WebSocket: TrackedSocket as any,
+}
+const pollingOnly: EngineDeps = { ...liveDeps, WebSocket: undefined }
 
-test('create, update, conflict, delete, renumber, reject, auth', async () => {
-  const c = await post('/api/libraries', { name: '营会', songs: [song('uid-aaaa-1', 1, '稻香', { lyrics: '还记得你说家是唯一的城堡' }), song('uid-bbbb-2', 2, '晴天')] })
-  assert.equal(c.status, 200)
-  const { id: lib, key } = c.body
-  assert.equal(c.body.applied.length, 2)
-
-  const up = await post('/api/sync', { lib, cursor: c.body.cursor, changes: [{ ...song('uid-aaaa-1', 1, '稻香', { lyrics: '新歌词' }), base: 1 }] }, key)
-  assert.deepEqual(up.body.applied, [{ uid: 'uid-aaaa-1', version: 2, no: 1 }])
-
-  const stale = await post('/api/sync', { lib, cursor: '0:', changes: [{ ...song('uid-aaaa-1', 1, '稻香', { lyrics: '旧设备' }), base: 1 }] }, key)
-  assert.equal(stale.body.applied.length, 0)
-  assert.equal(stale.body.conflicts[0].lyrics, '新歌词')
-
-  const clash = await post('/api/sync', { lib, cursor: '0:', changes: [{ ...song('uid-cccc-3', 2, '新歌'), base: 0 }] }, key)
-  assert.equal(clash.body.applied[0].no, 3, 'number 2 is taken, so the new song gets 3')
-
-  const del = await post('/api/sync', { lib, cursor: '0:', changes: [{ uid: 'uid-bbbb-2', base: 1, del: 1 }] }, key)
-  assert.equal(del.body.applied.length, 1)
-  assert.ok(del.body.rows.find(r => r.uid === 'uid-bbbb-2').deleted)
-
-  const reuse = await post('/api/sync', { lib, cursor: '0:', changes: [{ ...song('uid-dddd-4', 2, '补位'), base: 0 }] }, key)
-  assert.equal(reuse.body.applied[0].no, 2, 'a deleted song frees its number')
-
-  const big = await post('/api/sync', { lib, cursor: '0:', changes: [{ ...song('uid-eeee-5', 9, '太长', { lyrics: 'x'.repeat(50001) }), base: 0 }] }, key)
-  assert.deepEqual(big.body.rejected, [{ uid: 'uid-eeee-5', reason: 'lyrics' }])
-
-  assert.equal((await post('/api/sync', { lib, cursor: '0:' }, 'wrong-key')).status, 401)
-  assert.equal((await post('/api/sync', { lib: 'nope', cursor: '0:' }, key)).status, 401)
-})
-
-test('pull paginates and bulk delete takes a snapshot', async () => {
-  const songs = Array.from({ length: 100 }, (_, i) => song(`bulk-${String(i).padStart(4, '0')}`, i + 1, '歌' + i))
-  const { body: c } = await post('/api/libraries', { name: 'bulk', songs })
-  const more = Array.from({ length: 30 }, (_, i) => ({ ...song(`bulk-x${String(i).padStart(4, '0')}`, 101 + i, '加' + i), base: 0 }))
-  await post('/api/sync', { lib: c.id, cursor: c.cursor, changes: more }, c.key)
-  let cursor = '0:', rows = []
-  for (;;) {
-    const { body } = await post('/api/sync', { lib: c.id, cursor }, c.key)
-    rows.push(...body.rows); cursor = body.cursor
-    if (!body.more) break
-  }
-  assert.equal(rows.length, 130)
-  assert.equal(new Set(rows.map(r => r.uid)).size, 130)
-
-  const dels = songs.slice(0, 12).map(s => ({ uid: s.uid, base: 1, del: 1 }))
-  const r = await post('/api/sync', { lib: c.id, cursor, changes: dels }, c.key)
-  assert.equal(r.body.applied.length, 12)
-  // Query through the running dev server (wrangler's local explorer) rather than reading the SQLite file from another process.
-  const q = await fetch(API + `/cdn-cgi/local/explorer/api/d1/database/${DB_ID}/raw`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ sql: `SELECT json_array_length(data) AS n FROM snapshots WHERE library_id = '${c.id}'` }),
-  }).then(r => r.json())
-  assert.deepEqual(q.result[0].results.rows, [[130]])
-})
-
-// ---- Two simulated devices running the real sync engine from the HTML ----
-
-const html = readFileSync('Sunset-Live-v4.html', 'utf8')
-const src = /<script id="syncsrc">([\s\S]*?)<\/script>/.exec(html)[1]
-// Timers are unref'd and sockets tracked so the test process can exit. `build(undefined)` is an engine without WebSocket (polling only).
-const sockets = new Set()
-class TrackedSocket extends WebSocket { constructor(...a) { super(...a); sockets.add(this) } }
-const unref = t => (t.unref(), t)
-const build = WS => new Function('setInterval', 'setTimeout', 'WebSocket', src + '\nreturn { songHash, syncEngine }')(
-  (f, ms) => unref(setInterval(f, ms)), (f, ms) => unref(setTimeout(f, ms)), WS)
-const { songHash, syncEngine } = build(TrackedSocket)
-const pollingOnly = build(undefined).syncEngine
-after(() => sockets.forEach(ws => ws.close()))
-// Counts the engines' /api/sync requests.
+// Counts the engines' /api/sync requests, per device.
 let syncCalls = 0
+const syncLog: { t: number; dev: string; n: number }[] = []
 const realFetch = globalThis.fetch
-globalThis.fetch = (url, opts) => { if (String(url).endsWith('/api/sync')) syncCalls++; return realFetch(url, opts) }
+globalThis.fetch = (async (url: any, opts: any) => {
+  if (String(url).endsWith('/api/sync')) { syncCalls++; try { const b = JSON.parse(opts.body); syncLog.push({ t: Date.now(), dev: b.dev, n: b.changes?.length || 0 }) } catch {} }
+  return realFetch(url, opts)
+}) as typeof fetch
+
 const FIELDS = ['name', 'cat', 'artist', 'key', 'bpm', 'lead', 'note', 'lyrics', 'lines', 'on', 'ask', 'draw', 'manual']
 
 // Mirrors applyRemote() in the page, minus the DOM.
-function device(name, songs, cloud = null, fileSongs = [], engine = syncEngine) {
-  const d = { name, db: { name: '营会', seq: Math.max(1, ...songs.map(s => s.id + 1)), songs: structuredClone(songs) }, status: '', cloud, copies: [], sync: null }
+function device(name: string, songs: any[], cloud: any = null, fileSongs: any[] = [], deps: EngineDeps = liveDeps) {
+  const d = { name, db: { name: '营会', seq: Math.max(1, ...songs.map(s => s.id + 1)), songs: structuredClone(songs) }, status: '', cloud, copies: [], sync: null, images: [], blobs: new Map, imageErrors: [] }
   const nextNo = () => Math.max(d.db.seq, ...d.db.songs.map(x => x.id + 1))
   const move = (s, no) => { if (s.id === no) return; const c = d.db.songs.find(x => x !== s && x.id === no); if (c) move(c, nextNo()); s.id = no; d.db.seq = Math.max(d.db.seq, no + 1) }
   const eng = { postMessage: m => setTimeout(() => onmsg(m)) }
-  engine(eng)
+  syncEngine(eng, deps)
   const send = m => setTimeout(() => eng.onmessage({ data: structuredClone(m) }))
   const local = () => ({ name: d.db.name, songs: d.db.songs })
   function onmsg(m) {
     if (m.t === 'status') d.status = m.s
     if (m.t === 'cloud') d.cloud = m.cloud
     if (m.t === 'persist') d.sync = m.sync
+    if (m.t === 'images') d.images = m.list
+    if (m.t === 'image') d.blobs.set(m.id, m.blob)
+    if (m.t === 'imageError') d.imageErrors.push(m.why)
     if (m.t !== 'apply') return
     const ok = []
     for (const o of m.ops) {
@@ -149,6 +94,7 @@ function device(name, songs, cloud = null, fileSongs = [], engine = syncEngine) 
   d.start = () => send({ t: 'init', api: API, cloud: d.cloud, sync: d.sync, fileH: Object.fromEntries(fileSongs.map(s => [s.uid, songHash(s)])), local: local() })
   d.edit = fn => { fn(d.db); send({ t: 'local', local: local() }) }
   d.poke = () => send({ t: 'poke' })
+  d.post = m => send(m)
   return d
 }
 const view = d => d.db.songs.map(s => `${s.id}|${s.name}|${s.lyrics}`).sort()
@@ -260,4 +206,46 @@ test('live: a save reaches other devices in about a second, and idle devices mak
     await new Promise(r => setTimeout(r, 200))
   }
   console.log(`# live delivery ${live} ms, polling-only delivery ${Date.now() - t0} ms`)
+})
+
+test('images: a background added on one device reaches the others, and so does deleting it', async () => {
+  const X = device('X', []), Y = device('Y', [])
+  for (const d of [X, Y]) d.start()
+  await settle([X, Y], 60000)
+  await new Promise(r => setTimeout(r, 1500)) // live sockets open
+
+  const t0 = Date.now()
+  X.post({ t: 'addImage', name: '舞台背景.jpg', blob: new Blob([webp(9, 5000)], { type: 'image/webp' }), w: 1920, h: 1080, dark: true })
+  while (!Y.blobs.size) {
+    assert.ok(Date.now() - t0 < 5000, 'Y got the picture within 5 s')
+    await new Promise(r => setTimeout(r, 50))
+  }
+  console.log(`# image delivery ${Date.now() - t0} ms`)
+  assert.deepEqual(Y.images.map(i => [i.name, i.dark]), [['舞台背景', true]])
+  assert.deepEqual(new Uint8Array(await [...Y.blobs.values()][0].arrayBuffer()), webp(9, 5000))
+  await settle([X, Y])
+
+  Y.post({ t: 'delImage', id: Y.images[0].id })
+  const t1 = Date.now()
+  while (X.images.length) {
+    assert.ok(Date.now() - t1 < 5000, 'the delete reached X within 5 s')
+    await new Promise(r => setTimeout(r, 50))
+  }
+  assert.deepEqual(X.imageErrors, [])
+})
+
+test('changes that are not shared (GO, background, transitions) send no sync request', async () => {
+  const Z = device('Z', [])
+  Z.start()
+  await settle([Z], 60000)
+  await new Promise(r => setTimeout(r, 1500))
+  const t0 = Date.now()
+  for (let i = 0; i < 5; i++) { Z.edit(db => { db.theme = i; db.played = [1] }); await new Promise(r => setTimeout(r, 300)) }
+  await new Promise(r => setTimeout(r, 1500))
+  const t1 = Date.now()
+  Z.edit(db => { db.songs[0].note = '只改备注' })
+  await new Promise(r => setTimeout(r, 1500))
+  const z = syncLog.find(c => c.t >= t1 && c.n > 0)?.dev
+  assert.ok(z, 'a song change is sent')
+  assert.equal(syncLog.filter(c => c.dev === z && c.t >= t0 && c.t < t1).length, 0, 'no requests for local-only changes')
 })

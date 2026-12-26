@@ -3,12 +3,22 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "vite build && node scripts/postbuild.mjs",
     "dev": "npm run build && wrangler d1 migrations apply DB --local && wrangler dev",
-    "test": "npm run build && node --test --test-concurrency=1 test/*.test.mjs",
-    "deploy": "npm run build && wrangler d1 migrations apply DB --remote && wrangler deploy"
+    "check": "tsc -p tsconfig.json",
+    "test": "npm run build && vitest run",
+    "test:e2e": "playwright test",
+    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy"
   },
   "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "@playwright/test": "^1.66.1",
+    "@vitest/runner": "^4.1.12",
+    "@vitest/snapshot": "^4.1.12",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^4.1.12",
     "wrangler": "^4.177.0"
   }
 }
