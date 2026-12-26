@@ -32,7 +32,7 @@
           "binding": "DB",
           "database_name": "sunset-live-staging",
           // Replace with the id of the staging database (Storage & Databases → D1 → sunset-live-staging)
-          "database_id": "00000000-0000-0000-0000-000000000000",
+          "database_id": "e8ff46ee-042f-4e71-b554-17a0dde9406f",
           "migrations_dir": "migrations"
         }
       ],
