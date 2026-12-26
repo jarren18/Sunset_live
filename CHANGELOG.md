@@ -2,7 +2,7 @@
 
 ## 2026-12-25 — Phase 0 and 1: pictures in R2, staging site, new project structure
 
-Not deployed yet. Before deploying: create the R2 bucket `sunset-live-images` (DEPLOY.md step 9). The staging site needs the steps in DEPLOY.md "Staging site".
+Deployed 2026-12-26 (merge `b40d220`), after the browser tests and full-size picture uploads passed on the staging site under Cloudflare's real limits.
 
 ### Phase 0: pictures in R2, staging environment
 - **Picture files move to R2** (key `<library>/<picture id>`); the list stays in D1.
