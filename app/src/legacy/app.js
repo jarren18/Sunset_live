@@ -3,8 +3,8 @@
 // (app/src/main.ts); Phase 3 replaces this file with Svelte components.
 // db, tab, view, live, idx, prep, loaded, scenes, storage, cloudText, led, message and search live in the shared store (app/src/state/app.svelte.ts);
 // here they are window accessors with the same names. They hold proxies: use plain() before sending them anywhere.
-// The top bar, the toast, the song list and the LED preview's buttons are Svelte (app/src/ui/) and follow the store by
-// themselves. The preview frame itself (#screen) is still drawn here, by paint().
+// The top bar, the toast, the song list, the LED preview's buttons and the 现场 tab are Svelte (app/src/ui/) and follow
+// the store by themselves. The preview frame itself (#screen) is still drawn here, by paint().
 const bundle=JSON.parse(document.getElementById('pack').textContent)
 let keyStore='sunset.share.'+bundle.id
 // Cloud sync: songs are saved to the shared database, with a copy on this device for offline use.
@@ -203,8 +203,7 @@ function go(){let s=song(prep);if(!s?.on)return
 if(db.cycle&&live&&live.id!==s.id){db.theme=(db.theme+1)%scenes.length;pin()}
 project({type:'title',s:{...s}});live={...s};idx=-1;if(!db.played.includes(prep))db.played.push(prep);commit();tab=0;render()}
 function lyric(i){let pg=pages(live);if(!pg[i])return toast(pg.length?'已到首尾':'请先选歌并补充歌词')
-project({type:'lyrics',text:pg[i].text,s:live});idx=i;let cards=document.querySelectorAll('.tile')
-if(tab===0&&$('cursorPage')&&cards.length===pg.length){$('cursorPage').textContent=(i+1)+' / '+pg.length;cards.forEach((n,j)=>{n.classList.toggle('active',j===i);n.classList.toggle('next',j===i+1)})}else{tab=0;render()}follow(i)}
+project({type:'lyrics',text:pg[i].text,s:live});idx=i;if(tab!==0){tab=0;render()}else Sunset.liveTab(true);follow(i)}
 // Keeps the current lyric card and the next one in view, scrolling the tab content smoothly only when they get near its edge.
 function follow(i){let c=document.querySelectorAll('.tile'),a=c[i];if(!a)return;let n=c[i+1]||a,box=$('body')
 if(box.scrollHeight<=box.clientHeight){a.scrollIntoView({block:'nearest'});return} // phones: the page scrolls, not the tab content
@@ -215,8 +214,9 @@ function jump(x){let p=pages(live),i=p.findIndex(a=>typeof x==='number'?a.part==
 function render(){body();state()}
 function demo(){let s={...base,id:0,name:'歌词试投',lyrics:'[Verse]\n夕阳落在窗边\n我们轻轻唱一遍\n[Chorus]\n今天和你一起唱过的这一首歌\n明天还记得吗'};project({type:'title',s});live=s;idx=-1;lyric(0)}
 function body(){
-let html='',pg=pages(live)
-if(tab===0)html='<article><div class="row"><small class="badge">LIVE　现场控制</small><span class="grow"></span>'+btn('结束画面',"send('end')")+'</div>'+(live?'<h2>'+esc(live.name)+'</h2><p class="muted">'+esc([live.artist,live.key,live.bpm,live.lead,live.note].filter(Boolean).join(' · '))+'</p><div class="row">'+btn('歌名 T',"send('title')")+btn('隐藏 / 恢复 L','toggle()')+btn('← 上页','lyric(idx-1)')+btn('下一页 →','lyric(idx+1)','hot')+'<small id="cursorPage">'+ (idx+1)+' / '+pg.length+'</small></div><div class="grid">'+pg.map((p,i)=>btn('<small>'+num(i+1)+'　'+esc(p.label)+'</small>'+esc(p.text),'lyric('+i+')','tile '+(i===idx&&view.type==='lyrics'?'active':i===idx+1?'next':''))).join('')+'</div>'+(!pg.length?'<p class="warn">这首歌还没有歌词。补好后重新按 GO 载入。</p>'+btn('补歌词','edit(live.id)'):''):'<h2>先预备，再上屏</h2><p>从左侧选择歌曲，按 GO 显示歌名。点击歌词卡片即可投放，按空格继续。</p><p class="muted">'+(db.songs.filter(s=>!pages(s).length).length?db.songs.filter(s=>!pages(s).length).length+' 首歌曲还没有歌词。点击「编辑」粘贴歌词，或在曲库新增自己的歌。':'全部 '+db.songs.length+' 首歌曲都已有歌词。')+'</p><div class="row">'+btn('试投歌词','demo()')+btn('编辑预备歌曲','edit(prep)')+btn('打开互动台','tab=1;render()','hot')+'</div>')+'</article><article><h3>现场快捷键</h3><p>空格 / →　下一页　　←　上一页　　C　副歌　　B　桥段</p><p>1–9　跳段　　L　隐藏 / 恢复　　T　歌名　　H　主背景</p><small>后台编辑不改变已上屏的版本。改好后重新选择歌曲并按 GO。若只剩一个屏幕，可在 LED 窗口与控制台间切换。</small></article>'
+if(tab===0)return Sunset.liveTab(true) // 现场 is Svelte (app/src/ui/LiveTab.svelte)
+Sunset.liveTab(false)
+let html=''
 if(tab===1)html=interaction()
 if(tab===2)html='<article><div class="row"><h2 class="grow">曲库 · '+db.songs.length+' 首</h2>'+btn('＋ 新增','edit()','hot')+'<select onchange="filter=+this.value;body()"><option value="-1">全部分类</option>'+opt(cats,filter)+'</select></div><p class="muted">已有歌词 '+db.songs.filter(s=>pages(s).length).length+' 首　·　禁用后不参与本场选歌</p>'+db.songs.filter(s=>filter<0||filter===s.cat).map(s=>'<hr><div class="row"><span class="grow">'+num(s.id)+'　'+esc(s.name)+'<br><small>'+cats[s.cat]+' · '+(pages(s).length?pages(s).length+' 页':'歌词待补')+(s.ask?' · 点歌':'')+(s.draw?' · 抽歌':'')+'</small></span>'+btn(s.on?'已启用':'已禁用','switchOn('+s.id+')',s.on?'active':'')+btn('编辑','edit('+s.id+')')+btn('复制','edit('+s.id+',true)')+btn('删除','del('+s.id+')','red')+'</div>').join('')+'<hr><details ontoggle="if(this.open)loadTrash()"><summary>最近删除 · 30 天内可恢复</summary><div id="trashsongs"><p class="muted">读取中…</p></div></details></article>'
 if(tab===3)html='<article class="stack"><h2>LED 画面</h2><small>方括号 [ ] 切换背景。逐首轮换只在不同歌曲按 GO 时换景，翻词不会换景。</small><label>活动名称<input id="event" value="'+esc(db.name)+'"></label><label>画幅<select id="ratio">'+opt(['16:9','2:1','7:4'],db.ratio)+'</select></label><b>背景 · 点击即切换</b>'+gallery()+'<details ontoggle="if(this.open)loadTrash()"><summary>最近删除的背景 · 30 天内可恢复</summary><div id="trashpics"><p class="muted">读取中…</p></div></details><label>歌词字号 · 3–22（屏宽 %，长句自动缩小）<input type="number" id="size" min="3" max="22" step="0.5" value="'+db.size+'"></label><button onclick="config()">转场设置</button>'+btn('应用到 LED','applyStyle()','hot')+btn('试投歌词','demo()')+'</article>'

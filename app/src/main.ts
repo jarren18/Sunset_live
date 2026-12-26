@@ -17,13 +17,14 @@ import TopBar from './ui/TopBar.svelte'
 import Toast from './ui/Toast.svelte'
 import Songs from './ui/Songs.svelte'
 import Stage from './ui/Stage.svelte'
+import { liveTab } from './ui/body'
 
 bridge(window)
 Object.assign(window, {
   SONG_FIELDS,
   songHash,
   app, // the store, also for the browser tests
-  Sunset: { BASE_SONG, splitPages, pages, renderSlide, esc, num, plain, toast, startSync, drawFrame, finishAll, fit, rules, effects, roles, presets },
+  Sunset: { BASE_SONG, splitPages, pages, renderSlide, esc, num, plain, toast, liveTab, startSync, drawFrame, finishAll, fit, rules, effects, roles, presets },
 })
 
 // The parts already in Svelte. They follow the store, so they are correct before and after the page script starts.

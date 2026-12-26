@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-26 — Phase 3, step 3.4: the 现场 tab (lyric grid) in Svelte
+
+Nothing changes on screen: the screenshots of every screen match.
+- **The 现场 tab is a Svelte component** (`app/src/ui/LiveTab.svelte`): the live song, 结束画面, 歌名 T, 隐藏 / 恢复 L, ← 上页, 下一页 →, the page counter, and the lyric cards (current page active, next page marked). Before the first GO it shows how to start and how many songs still need lyrics.
+- **It updates by itself** while the tab is open. Going to the next page no longer patches the cards by hand; the cards follow the page on the LED.
+- The grid still scrolls so the current and next card stay in view: the cards are updated first, then the scroll is worked out, as before.
+- The other tabs (互动, 曲库, 画面, 设置) are still drawn by the old page script.
+- **Tests:** 6 new component tests (before GO, cards and their text, current and next card, 隐藏, buttons, a song without lyrics). 16 browser tests and 49 others pass.
+
 ## 2026-12-26 — Phase 3, step 3.3: LED 当前画面 in Svelte
 
 Nothing changes on screen: the screenshots of every screen match.
