@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-26 — Phase 3, step 3.2: the song list in Svelte
+
+Nothing changes on screen: the screenshots of every screen match.
+- **预备歌曲 and the song list are a Svelte component** (`app/src/ui/Songs.svelte`): the ready song with GO, 揭晓 and 编辑, the search box, ＋ 加歌, and the songs switched on (number, name, 已唱, page count).
+- **It updates by itself:** picking a song, typing a search, or a change from another device (a new name, new lyrics, a song switched off, a renumbered song) shows without the old page script redrawing the list.
+- **No flash at start:** the list stays empty until the library has loaded, as before, instead of briefly showing the built-in songs.
+- **Lyric pages are worked out in one place** (the shared store), for the list and the old page script alike.
+- **Tests:** 6 new component tests for the song list. 14 browser tests and 38 others pass.
+
 ## 2026-12-26 — Phase 3, step 3.1: the top bar in Svelte
 
 Nothing changes on screen: the screenshots of every screen match.

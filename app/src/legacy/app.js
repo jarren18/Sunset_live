@@ -1,9 +1,9 @@
 // The control page, moved unchanged from Sunset-Live-v4.html. It is a classic script on purpose: its functions and
 // script-level variables are globals that the inline onclick handlers rely on. Shared logic comes from window.Sunset
 // (app/src/main.ts); Phase 3 replaces this file with Svelte components.
-// db, tab, view, live, idx, prep, storage, cloudText, led and message live in the shared store (app/src/state/app.svelte.ts);
+// db, tab, view, live, idx, prep, loaded, storage, cloudText, led, message and search live in the shared store (app/src/state/app.svelte.ts);
 // here they are window accessors with the same names. They hold proxies: use plain() before sending them anywhere.
-// The top bar and the toast are Svelte (app/src/ui/TopBar.svelte, Toast.svelte) and follow the store by themselves.
+// The top bar, the toast and the song list are Svelte (app/src/ui/) and follow the store by themselves.
 const bundle=JSON.parse(document.getElementById('pack').textContent)
 let keyStore='sunset.share.'+bundle.id
 // Cloud sync: songs are saved to the shared database, with a copy on this device for offline use.
@@ -70,7 +70,7 @@ extra.forEach((name,i)=>{if(!d.songs.some(s=>norm(s.name)===norm(name)))d.songs.
 return d}
 const initial=()=>addDior(initial32())
 db=initial()
-let prev=null,rolling,filter=-1,pair=[],pageNo=0,category=-1,storeDB,dirty=false,loaded=false
+let prev=null,rolling,filter=-1,pair=[],pageNo=0,category=-1,storeDB,dirty=false
 const song=id=>db.songs.find(s=>s.id===+id),btn=(label,fn,cl='')=>'<button class="'+cl+'" onclick="'+fn+'">'+label+'</button>',opt=(arr,val)=>arr.map((a,i)=>'<option value="'+i+'" '+(i==val?'selected':'')+'>'+esc(a)+'</option>').join(''),ids=()=>db.songs.filter(s=>s.on)
 function toast(t){Sunset.toast(t)}
 function save(){
@@ -140,18 +140,14 @@ if(o.copy){let c={...base,...o.copy,name:o.copy.name+'（副本）',uid:newUid()
 ok.push(o.uid)}
 db.seq=Math.max(db.seq,m.seq||0,nextNo());db.time=Date.now();save()
 if(!song(prep)?.on)prep=ids()[0]?.id
-ready();list();if(tab===2||tab===1&&!document.activeElement?.matches('select'))body();state()
+if(tab===2||tab===1&&!document.activeElement?.matches('select'))body();state()
 if(copies.length)toast('同步冲突，已另存《'+copies.join('》《')+'》')
 syncW.postMessage({t:'applied',ok,local:{name:db.name,songs:plain(db.songs)},rows:m.late?m.ops.filter(o=>o.row&&ok.includes(o.uid)).map(o=>o.row):undefined})})}
 function nextNo(){return Math.max(db.seq,...db.songs.map(x=>x.id+1))}
 function move(s,no){let old=s.id;if(old===no)return;let c=db.songs.find(x=>x!==s&&x.id===no);if(c)move(c,nextNo())
 s.id=no;db.played=db.played.map(x=>x===old?no:x);if(prep===old)prep=no;pair=pair.map(x=>x===old?no:x);if(live?.uid===s.uid)live.id=no;db.seq=Math.max(db.seq,no+1)}
 function commit(){stamp();db.time=Date.now();save();pushLocal()}
-const pageMemo=new WeakMap
-function pages(s){
-if(!s)return []
-let k=s.lyrics+'\u0000'+s.lines+'\u0000'+s.manual,m=pageMemo.get(s);if(m?.k===k)return m.v
-let v=Sunset.splitPages(s);pageMemo.set(s,{k,v});return v}
+const pages=Sunset.pages
 function slide(v){return Sunset.renderSlide(v,{eventName:db.name,size:db.size,dark:darkScene(db.theme)})}
 // Drawing and transitions are shared with the LED page (app/src/shared/frame.ts).
 const {effects,roles,presets,fit}=Sunset
@@ -200,10 +196,7 @@ window.onresize=()=>{if(loaded)paint()}
 function project(v){clearInterval(rolling);rolling=null;prev={view,live,idx};view=v;paint()}
 function send(type){project({type,s:live});if(tab===0)body()}
 function undo(){if(!prev)return;clearInterval(rolling);rolling=null;let p=prev;prev={view,live,idx};({view,live,idx}=p);paint();render()}
-function ready(){
-let s=song(prep);$('ready').innerHTML=s?'<h3>'+num(s.id)+'　'+esc(s.name)+'</h3><p class="muted">'+esc([s.key,s.bpm&&s.bpm+' BPM',s.lead,s.note].filter(Boolean).join(' · '))+'</p><div class="row">'+btn('GO　开始演唱','go()','hot')+btn('揭晓','reveal()')+btn('编辑','edit(prep)')+'</div>':'选择下方歌曲'}
-function list(){let term=$('search').value.trim().toLowerCase();$('pool').innerHTML=ids().filter(s=>(num(s.id)+s.name+s.artist).toLowerCase().includes(term)).map(s=>btn('<b>'+num(s.id)+'</b><span class="grow">'+esc(s.name)+'</span><small>'+(db.played.includes(s.id)?'已唱 · ':'')+(pages(s).length||'待补')+'</small>','pick('+s.id+')','song '+(prep===s.id?'active':''))).join('')||'没有可用歌曲'}
-function pick(id){prep=id;ready();list();if(tab===1)body()}
+function pick(id){prep=id;if(tab===1)body()}
 function reveal(){if(song(prep))project({type:'reveal',s:{...song(prep)}})}
 function go(){let s=song(prep);if(!s?.on)return
 if(db.cycle&&live&&live.id!==s.id){db.theme=(db.theme+1)%scenes.length;pin()}
@@ -218,7 +211,7 @@ let r=box.getBoundingClientRect(),m=24,top=a.getBoundingClientRect().top,bot=n.g
 let d=i===0?-box.scrollTop:bot>r.bottom-m?Math.min(bot-r.bottom+m,top-r.top-m):top<r.top+m?top-r.top-m:0 // page 1: back to the top, with the song name and buttons
 if(d)box.scrollBy({top:d,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}
 function jump(x){let p=pages(live),i=p.findIndex(a=>typeof x==='number'?a.part===x:x.test(a.label));if(i<0)return toast('没有对应段落');lyric(i)}
-function render(){ready();list();body();state()}
+function render(){body();state()}
 function demo(){let s={...base,id:0,name:'歌词试投',lyrics:'[Verse]\n夕阳落在窗边\n我们轻轻唱一遍\n[Chorus]\n今天和你一起唱过的这一首歌\n明天还记得吗'};project({type:'title',s});live=s;idx=-1;lyric(0)}
 function body(){
 let html='',pg=pages(live)
@@ -271,9 +264,9 @@ $('editor').oncancel=e=>{e.preventDefault();cancelEdit()}
 function saveSong(){let s=draft();if(!s.name)return $('error').textContent='请填写歌名'
 let t=editing&&db.songs.find(x=>x.uid===editing)
 if(t)Object.assign(t,s,{id:t.id,uid:t.uid}),s=t;else{s.id=db.seq++;s.uid=newUid();db.songs.push(s);if(editing)toast('原歌曲已被其他设备删除，已另存为新歌')}
-if(s.on)prep=s.id;$('search').value='';$('editor').close();dirty=false;refresh();toast('已保存 · 按 GO 载入最新版本')}
+if(s.on)prep=s.id;search='';$('editor').close();dirty=false;refresh();toast('已保存 · 按 GO 载入最新版本')}
 function backup(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));a.download='SST-Sunset-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6000)}
-function resetAll(){live=null;idx=-1;prep=ids()[0]?.id;tab=0;filter=-1;$('search').value='';send('home');prev=null;refresh()}
+function resetAll(){live=null;idx=-1;prep=ids()[0]?.id;tab=0;filter=-1;search='';send('home');prev=null;refresh()}
 function reset(){if(confirm('开始新场次并清空已唱记录？')){db.played=[];resetAll()}}
 async function restore(input){try{let data=JSON.parse(await input.files[0].text()),seen=new Set
 if(data.version!==1||!Array.isArray(data.songs)||!Array.isArray(data.played)||typeof data.name!=='string'||!scenes.includes(scenes[data.theme])||!Number.isInteger(data.theme)||![0,1,2].includes(data.ratio)||typeof data.size!=='number'||data.size<3||data.size>22)throw Error()

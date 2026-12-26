@@ -12,21 +12,23 @@ import { esc, num } from './shared/format'
 import { drawFrame, finishAll, fit, rules, effects, roles, presets } from './shared/frame'
 import { startSync } from './sync/start'
 import { mount } from 'svelte'
-import { app, bridge, plain, toast } from './state/app.svelte'
+import { app, bridge, plain, toast, pages } from './state/app.svelte'
 import TopBar from './ui/TopBar.svelte'
 import Toast from './ui/Toast.svelte'
+import Songs from './ui/Songs.svelte'
 
 bridge(window)
 Object.assign(window, {
   SONG_FIELDS,
   songHash,
   app, // the store, also for the browser tests
-  Sunset: { BASE_SONG, splitPages, renderSlide, esc, num, plain, toast, startSync, drawFrame, finishAll, fit, rules, effects, roles, presets },
+  Sunset: { BASE_SONG, splitPages, pages, renderSlide, esc, num, plain, toast, startSync, drawFrame, finishAll, fit, rules, effects, roles, presets },
 })
 
 // The parts already in Svelte. They follow the store, so they are correct before and after the page script starts.
 mount(TopBar, { target: document.querySelector('header')! })
 mount(Toast, { target: document.getElementById('toast')! })
+mount(Songs, { target: document.querySelector('aside')! })
 
 const page = document.createElement('script')
 page.src = legacyUrl
