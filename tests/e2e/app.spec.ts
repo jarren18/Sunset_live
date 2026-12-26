@@ -299,3 +299,13 @@ test('top bar: 停用动画 switches back and forth, and toast messages show, th
   await expect(toast).toBeVisible()
   await expect(toast).toBeHidden({ timeout: 4000 })
 })
+
+test('the tab icon is served for the control page and the LED page, also offline', async ({ page }) => {
+  await openApp(page)
+  for (const p of [page, await openLED(page)]) {
+    const href = await p.locator('link[rel=icon]').getAttribute('href')
+    const r = await p.request.get(href!)
+    expect([href, r.status(), r.headers()['content-type']]).toEqual(['/favicon.svg', 200, 'image/svg+xml'])
+  }
+  await expect.poll(() => page.evaluate(async () => !!(await caches.match('/favicon.svg'))), { timeout: 15000 }).toBe(true)
+})

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-26 — Tab icon
+
+- **The sunset icon** (`app/public/favicon.svg`, from `svg/gemini-svg.svg`) now shows in the browser tab of the control page and the LED page. It is part of the offline copy too. Nothing else changes on screen.
+
 ## 2026-12-26 — Phase 3, step 3.2: the song list in Svelte
 
 Nothing changes on screen: the screenshots of every screen match.

@@ -239,6 +239,7 @@ A second site with its own database and picture bucket, on the real Cloudflare l
    app/src/shared/           song fields, song hash, lyric pages, slide renderer, frame drawing and transitions (unit-tested)
    app/src/sync/             sync engine (runs in a Web Worker)
    app/src/assets/bg/        the 10 built-in backgrounds
+   app/public/               files served as they are (favicon.svg, the tab icon)
    worker/index.js           API and the LibraryHub Durable Object
    migrations/               database schema
    scripts/                  postbuild (service worker list), sw.js template, e2e server
