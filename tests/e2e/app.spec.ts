@@ -284,6 +284,9 @@ test('LED page: draws what the control page sends, keeps its frame through reloa
   await expect.poll(ledText).toBe(page3)
 
   // The LED runs on its own thread: a control page busy for 700 ms does not make it skip frames.
+  // Measured once the LED has all its backgrounds: a window that has just opened may pause while it loads them.
+  await expect.poll(() => led.evaluate(() => new Set(performance.getEntriesByType('resource').map(e => e.name).filter(n => /\/sc\d+-/.test(n))).size), { timeout: 30000 }).toBe(10)
+  await led.waitForTimeout(500)
   await led.evaluate(() => { const w = window as any; w.gaps = []; let t = performance.now(); const f = (n: number) => { w.gaps.push(n - t); t = n; requestAnimationFrame(f) }; requestAnimationFrame(f) })
   await led.waitForTimeout(300)
   await page.evaluate(() => { const end = performance.now() + 700; while (performance.now() < end) {} })
