@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-27 — Faster first sync on a slow connection
+
+- **The song library syncs first.** On a new device, the downloads of all the backgrounds (for the preview and for offline use) now wait until the first sync has finished or failed, or 30 s at most.
+- **云端已同步 no longer waits for shared pictures to download.** They appear as they arrive. Pictures still being uploaded or deleted show as 云端同步中, as before.
+- **Before going offline on a new device**, give the pictures and backgrounds time to finish: 云端已同步 now means the songs are synced, not that every picture is stored on the device.
+- **Tests:** a new browser test holds back every background and picture and checks that a new device still syncs, then that everything arrives.
+
 ## 2026-12-26 — Phase 3, step 3.4: the 现场 tab (lyric grid) in Svelte
 
 Nothing changes on screen: the screenshots of every screen match.

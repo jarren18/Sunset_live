@@ -19,12 +19,22 @@ import Songs from './ui/Songs.svelte'
 import Stage from './ui/Stage.svelte'
 import { liveTab } from './ui/body'
 
+// Resolves when the first sync has finished or failed (or after 30 s at most). The big downloads, all the backgrounds
+// for the preview and for offline use, wait for it, so on a slow connection they don't hold up the song library.
+let settle!: () => void
+const synced = new Promise<void>(ok => { settle = ok })
+setTimeout(settle, 30000)
+const startSyncFirst: typeof startSync = (init, onmessage) => startSync(init, e => {
+  if (e.data.t === 'status' && e.data.s !== 'busy') settle()
+  onmessage(e)
+})
+
 bridge(window)
 Object.assign(window, {
   SONG_FIELDS,
   songHash,
   app, // the store, also for the browser tests
-  Sunset: { BASE_SONG, splitPages, pages, renderSlide, esc, num, plain, toast, liveTab, startSync, drawFrame, finishAll, fit, rules, effects, roles, presets },
+  Sunset: { BASE_SONG, splitPages, pages, renderSlide, esc, num, plain, toast, liveTab, startSync: startSyncFirst, synced, drawFrame, finishAll, fit, rules, effects, roles, presets },
 })
 
 // The parts already in Svelte. They follow the store, so they are correct before and after the page script starts.
@@ -39,5 +49,5 @@ document.body.append(page)
 
 // Keeps the page and backgrounds on the device so the site also opens without internet (scripts/sw.js).
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !import.meta.env.DEV) {
-  navigator.serviceWorker.register('/sw.js').catch(() => {})
+  synced.then(() => navigator.serviceWorker.register('/sw.js')).catch(() => {})
 }

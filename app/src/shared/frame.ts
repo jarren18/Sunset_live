@@ -34,6 +34,7 @@ export interface FrameOptions {
   rules: Fx[] // from rules()
   custom?: Fx | null // the transition panel's try-out: this effect for everything
   warm?: string[] | null // background classes to decode ahead, so switching never stutters
+  warmAfter?: Promise<void> // decoding ahead waits for this (the control page: until the first sync is done)
 }
 
 // Shrinks the text until it fits the screen.
@@ -106,7 +107,8 @@ export function drawFrame(el: HTMLElement | null, html: string, v: FrameView, o:
       const im = doc.createElement('img'); im.src = url
       im.decode().catch(() => {}).finally(() => setTimeout(step, 140))
     }
-    setTimeout(step, 400)
+    const begin = () => { setTimeout(step, 400) }
+    if (o.warmAfter) o.warmAfter.then(begin); else begin()
   }
   if (!stage || stage.dataset.ratio != o.ratio) {
     el.innerHTML = '<div class="stage" data-ratio="' + o.ratio + '" style="' + (o.ratio === 2 ? 'height:57.142857cqw;max-width:175cqh' : o.ratio ? 'height:50cqw;max-width:200cqh' : '') + '"></div>'

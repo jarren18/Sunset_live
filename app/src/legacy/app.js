@@ -176,7 +176,7 @@ el.style.aspectRatio=['16/9','2/1','7/4'][db.ratio];el.replaceChildren()
 drawFrame(el,slide(a),a,db.theme,[0,0,0])
 $('trymsg').textContent='后台预览 · '+roles[i]+' · '+effects[draftFx[i][0]]
 setTimeout(()=>{if(t===trial&&$('fxpanel').open)drawFrame(el,slide(b),b,i===2?(db.theme+1)%scenes.length:db.theme,$('fxenabled').checked?draftFx[i]:[0,0,0])},290)}
-function drawFrame(el,html,v=view,theme=db.theme,custom=null){Sunset.drawFrame(el,html,v,{cls:scClass(theme),ratio:db.ratio,motion:db.motion,rules:rules(),custom,warm:el&&el.id!=='tryframe'?scenes.map((_,i)=>scClass(i)):null})}
+function drawFrame(el,html,v=view,theme=db.theme,custom=null){Sunset.drawFrame(el,html,v,{cls:scClass(theme),ratio:db.ratio,motion:db.motion,rules:rules(),custom,warm:el&&el.id!=='tryframe'?scenes.map((_,i)=>scClass(i)):null,warmAfter:Sunset.synced})}
 
 
 function paint(){

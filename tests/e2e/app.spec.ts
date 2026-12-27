@@ -68,6 +68,42 @@ test('works offline after one visit: app, songs and backgrounds on the preview a
   await expect(page.locator('#link')).toContainText('云端已同步', { timeout: 70000 })
 })
 
+// A first visit on a slow connection: the big downloads must not hold up the song library.
+test('a new device syncs before the backgrounds and shared pictures have downloaded', async ({ page, browser }) => {
+  await openApp(page)
+  if (!await run(page, 'userSc.length')) { // at least one shared picture
+    await run(page, `(async()=>{const c=document.createElement('canvas');c.width=320;c.height=180;c.getContext('2d').fillRect(0,0,320,180)
+      const file=await new Promise(r=>c.toBlob(r,'image/png'));syncW.postMessage({t:'addImage',file,name:'慢速测试'})})()`)
+    await expect.poll(() => run(page, 'userSc.length')).toBeGreaterThan(0)
+    await expect(page.locator('#link')).toContainText('云端已同步', { timeout: 15000 })
+  }
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  let release!: () => void
+  const held = new Promise<void>(ok => { release = ok }), asked: { path: string; at: number }[] = []
+  await ctx.route(/\/assets\/sc\d.*\.webp|\/api\/image\/get/, async route => {
+    asked.push({ path: new URL(route.request().url()).pathname, at: Date.now() })
+    await held
+    await route.continue().catch(() => {})
+  })
+  const slow = await ctx.newPage()
+  // The moment 云端已同步 first shows, noted in the page itself.
+  await slow.addInitScript(() => {
+    new MutationObserver(() => { const w = window as any; if (!w.syncedAt && document.getElementById('link')?.textContent?.includes('云端已同步')) w.syncedAt = Date.now() })
+      .observe(document, { subtree: true, childList: true, characterData: true })
+  })
+  await slow.goto('/', { waitUntil: 'commit' })
+  await expect(slow.locator('#link')).toContainText('云端已同步', { timeout: 30000 })
+  const at = await run(slow, 'syncedAt')
+  // Only the background on the preview was asked for before the sync finished, not all ten.
+  expect(new Set(asked.filter(a => a.at < at && a.path.startsWith('/assets/')).map(a => a.path)).size).toBeLessThanOrEqual(1)
+  expect(await run(slow, 'userUrl.size'), 'pictures still downloading').toBe(0)
+  release()
+  // Then everything still arrives: the shared pictures and the offline copy.
+  await expect.poll(() => run(slow, 'userSc.length>0&&userSc.every(u=>userUrl.has(u.id))'), { timeout: 60000 }).toBe(true)
+  await expect.poll(() => slow.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 60000 }).toBe(true)
+  await ctx.close()
+})
+
 test('local-only changes (background, GO) send no sync requests', async ({ page }) => {
   await openApp(page)
   await page.waitForTimeout(2000)

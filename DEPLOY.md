@@ -168,7 +168,7 @@ What changes for users:
 
 | Text | Meaning |
 |---|---|
-| 云端已同步 | Everything on this device is in the cloud |
+| 云端已同步 | The song list is up to date and everything on this device is in the cloud. On a first visit, shared pictures and the offline copy may still be downloading |
 | 云端同步中 | Sending or receiving changes |
 | 离线 · N 项待同步 | No connection; N changes queued, sent automatically later |
 | 云端离线 | No connection, nothing queued |

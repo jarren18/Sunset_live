@@ -76,9 +76,11 @@ export function syncEngine(self: Port, deps: EngineDeps = globalDeps()): void {
     return out
   }
 
+  // Pictures still downloading don't count as busy: the songs are already synced, and pictures appear as they arrive.
+  // Uploads and deletes waiting to be sent do count (in n), and a failed download shows as offline until it is retried.
   function status() {
     const n = (local && cloud ? diff().length + (local.name !== nameS ? 1 : 0) : 0) + imgs.up.length + imgs.del.length
-    self.postMessage({ t: 'status', s: dead ? 'auth' : fails || imgFails ? 'offline' : busy || imgBusy || n || !cloud ? 'busy' : 'ok', n, bad: Object.keys(bad).length })
+    self.postMessage({ t: 'status', s: dead ? 'auth' : fails || imgFails ? 'offline' : busy || n || !cloud ? 'busy' : 'ok', n, bad: Object.keys(bad).length })
   }
 
   function schedule(ms = 0) {
