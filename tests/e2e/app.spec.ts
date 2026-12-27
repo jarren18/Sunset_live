@@ -521,3 +521,40 @@ test('main background texts typed in 画面 reach this LED and another device\'s
   expect([...errors, ...other.errors]).toEqual([])
   await other.ctx.close()
 })
+
+test('预备歌曲 is one row, with the search right under it; the search finds every song and never triggers shortcuts', async ({ page }) => {
+  const errors = await openApp(page)
+  await run(page, 'app.db.songs.forEach(s=>s.on=true)') // on this device only
+  await prepare(page, 2)
+  for (const width of [1920, 1440, 1024, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    const m = await page.evaluate(() => {
+      const box = (e: Element) => e.getBoundingClientRect(), row = document.querySelector('#ready')!, all = [...row.children].map(box)
+      return { height: box(row).height, middles: new Set(all.map(r => Math.round(r.y + r.height / 2))).size, name: all[0].width, over: all.at(-1)!.right - box(row).right, below: box(document.querySelector('#search')!).y - box(row).bottom }
+    })
+    expect(m.height, `one row at ${width}`).toBeLessThan(45)
+    expect(m.middles).toBeLessThanOrEqual(1)
+    expect(m.over).toBeLessThanOrEqual(1)
+    expect(m.name).toBeGreaterThan(100)
+    expect(m.below).toBeLessThan(12)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+
+  const songs: { id: number; name: string; artist: string }[] = await run(page, 'app.db.songs.map(({id,name,artist})=>({id,name,artist}))')
+  const found = () => page.locator('#pool button b').allTextContents()
+  for (const s of songs) {
+    const no = String(s.id).padStart(2, '0')
+    for (const t of [no, s.name, no + ' ' + s.name, s.name.replace(/\s/g, '') + ' ' + s.artist]) {
+      await page.locator('#search').fill(t)
+      expect(await found(), t).toContain(no)
+    }
+  }
+  const before = await run(page, 'app.view.type+app.db.theme+app.tab')
+  await page.locator('#search').fill('')
+  await page.locator('#search').pressSequentially('h t l c b 1 [ ] ')
+  expect(await run(page, 'app.view.type+app.db.theme+app.tab')).toBe(before)
+  await expect(page.locator('#pool')).toHaveText('没有可用歌曲')
+  await page.locator('#search').fill('')
+  await expect(page.locator('#pool button')).toHaveCount(songs.length)
+  expect(errors).toEqual([])
+})

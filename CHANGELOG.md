@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-27 — 预备歌曲 is one row, and the search understands more
+
+- **预备歌曲:** the ready song, GO, 揭晓 and 编辑 are in one row, and 「选歌不改变投影」 is gone, so the song list is longer. When the column is narrow the button says only GO. Key, BPM, lead and note show when hovering over the song's name (and in 现场 after GO, as before).
+- **Search:** several words can be typed (「01 找自己」, 「稻香 周杰伦」), and spaces inside names and full-width digits (０１) make no difference. Before, these found nothing.
+
 ## 2026-12-27 — The background and screen buttons moved to the right
 
 - **One bar above the tab content:** ‹ 06 ›, 手动换景, 主背景 H, 纯背景, 撤回, 黑屏 and 结束画面 are in one row at the top of the right side, on every tab. It stays in place while the lyrics scroll.
