@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-27 — Enter starts the chosen song
+
+- **Click a song in the list, then press Enter:** the same as GO　开始演唱. Pressing Enter again during the song does nothing until a song is clicked again, so it cannot restart by accident.
+
+## 2026-12-27 — Phase 3, step 3.7: the old page script is gone
+
+Nothing changes on screen. This ends Phase 3: the control page is now Svelte components on one shared store, in typed modules.
+- **`app/src/legacy/app.js` is deleted.** What was left in it is now `app/src/control/`: the library on this device (`library`), backgrounds (`scenes`), the LED link (`led`), the preview and transitions (`screen`), cloud sync (`cloud`), what goes on the LED (`show`), 互动 (`games`), changes to the song list (`songs`) and the shortcuts (`keys`).
+- **No more global functions and variables.** The browser tests use one small object, `window.sunset`.
+- **Checked against the old version side by side:** a 53-step show with the shortcuts, on the preview and the LED window, and about 30 steps through every tab, dialog and form. Both end with the same library. A device with unsent changes from the old version keeps them and sends them after the update.
+- **Tests:** 22 new ones for the parts only the browser tests covered: changes from other devices, conflicts, GO, lyrics, 撤回, 互动 and the shortcuts.
+
 ## 2026-12-27 — Enter saves in the song editor
 
 - **Enter in a text field of the song editor saves the song.** It used to act as 取消, because 取消 was the form's first button. In the lyrics box, Enter still starts a new line; Esc and 取消 still cancel.

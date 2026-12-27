@@ -1,9 +1,9 @@
-// The control page's shared state, one reactive store (Svelte 5 runes) that the Svelte components and the old page
-// script (legacy/app.js) both use while Phase 3 moves the page over one area at a time. The old script keeps its bare
-// names (db, tab, view …): they are accessors on window that read and write this store.
+// The control page's shared state, one reactive store (Svelte 5 runes). The components (ui/) show it; the actions
+// (control/) change it.
 // Values in the store are reactive proxies. Anything leaving the page (sync worker, IndexedDB, BroadcastChannel) goes
 // through plain() first, since proxies cannot be copied into another thread or a database.
 
+import { flushSync } from 'svelte'
 import { splitPages } from '../shared/lyrics'
 
 type Page = ReturnType<typeof splitPages>[number]
@@ -27,6 +27,7 @@ export const app = $state({
   pair: [] as number[], // 二选一: the two songs last shown
   filter: -1, // 曲库: the category shown, -1 = all
   editing: null as string | null, // permanent id of the song open in the editor (null = a new song)
+  redraws: 0, // goes up when the open tab is to start afresh (redraw)
   trash: null as { error?: number; songs?: any[]; images?: any[] } | null, // 最近删除, null until it has been read
 })
 
@@ -51,14 +52,12 @@ export function toast(t: string) {
   messageT = setTimeout(() => { app.message = '' }, 2400)
 }
 
-// Calls a function of the old page script (render, config …) until that part moves to Svelte too.
-export const legacy = (name: string, ...args: unknown[]) => (window as any)[name]?.(...args)
+// Starts the open tab afresh (except 现场, which only updates): fields and selects go back to the saved values and
+// 最近删除 closes. The page is up to date when this returns, so the caller can scroll to a card straight away.
+export function redraw() {
+  app.trash = null
+  app.redraws++
+  flushSync()
+}
 
 export const plain = <T>(v: T): T => $state.snapshot(v) as T
-
-// The old script's names for the store's values.
-export function bridge(w: Window) {
-  for (const k of Object.keys(app) as (keyof typeof app)[]) {
-    Object.defineProperty(w, k, { get: () => app[k], set: v => { (app as any)[k] = v }, configurable: true })
-  }
-}

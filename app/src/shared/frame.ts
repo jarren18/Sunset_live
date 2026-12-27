@@ -1,5 +1,5 @@
 // Draws LED frames with their transitions. Used by the control page (preview, transition panel) and the LED page,
-// so both look and move the same. Moved unchanged from the page script; its globals are now the FrameOptions.
+// so both look and move the same.
 
 export const effects = ['Cut', 'Fade', 'Crossfade', 'Slide', 'Push', 'Rise', 'Zoom']
 export const roles = ['歌词翻页', '歌曲标题', '背景图片', '互动页面', '歌单翻页', '歌曲揭晓', '结束画面']

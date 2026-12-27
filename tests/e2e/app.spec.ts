@@ -40,7 +40,7 @@ test('a remote edit made while the editor is open is applied after 取消', asyn
 // A race no user can make on demand: another device renumbers the song while it is open in the editor.
 test('saving in the editor after the song was renumbered saves the right song', async ({ page }) => {
   await openApp(page)
-  const r = await run(page, `(()=>{const a=song(5),uid=a.uid,other=song(6).name;edit(5);$('elyrics').value='编辑中';$('elyrics').dispatchEvent(new Event('input',{bubbles:true}));move(a,6);saveSong()
+  const r = await run(page, `(()=>{const {song,edit,move,saveSong}=sunset,a=song(5),uid=a.uid,other=song(6).name,box=()=>document.getElementById('elyrics');edit(5);box().value='编辑中';box().dispatchEvent(new Event('input',{bubbles:true}));move(a,6);saveSong()
     return {no:app.db.songs.find(s=>s.uid===uid).id,lyrics:app.db.songs.find(s=>s.uid===uid).lyrics,otherOk:app.db.songs.find(s=>s.name===other).lyrics!=='编辑中',unique:new Set(app.db.songs.map(s=>s.uid)).size===app.db.songs.length}})()`)
   expect(r).toEqual({ no: 6, lyrics: '编辑中', otherOk: true, unique: true })
 })
@@ -72,10 +72,10 @@ test('works offline after one visit: app, songs and backgrounds on the preview a
 // A first visit on a slow connection: the big downloads must not hold up the song library.
 test('a new device syncs before the backgrounds and shared pictures have downloaded', async ({ page, browser }) => {
   await openApp(page)
-  if (!await run(page, 'userSc.length')) { // at least one shared picture
+  if (!await run(page, 'app.userSc.length')) { // at least one shared picture
     await run(page, `(async()=>{const c=document.createElement('canvas');c.width=320;c.height=180;c.getContext('2d').fillRect(0,0,320,180)
-      const file=await new Promise(r=>c.toBlob(r,'image/png'));syncW.postMessage({t:'addImage',file,name:'慢速测试'})})()`)
-    await expect.poll(() => run(page, 'userSc.length')).toBeGreaterThan(0)
+      const file=await new Promise(r=>c.toBlob(r,'image/png'));sunset.tell({t:'addImage',file,name:'慢速测试'})})()`)
+    await expect.poll(() => run(page, 'app.userSc.length')).toBeGreaterThan(0)
     await expect(page.locator('#link')).toContainText('云端已同步', { timeout: 15000 })
   }
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
@@ -98,10 +98,10 @@ test('a new device syncs before the backgrounds and shared pictures have downloa
   const at = await run(slow, 'syncedAt')
   // Only the background on the preview was asked for before the sync finished, not all ten.
   expect(new Set(asked.filter(a => a.at < at && a.path.startsWith('/assets/')).map(a => a.path)).size).toBeLessThanOrEqual(1)
-  expect(await run(slow, 'userUrl.size'), 'pictures still downloading').toBe(0)
+  expect(await run(slow, 'sunset.userUrl.size'), 'pictures still downloading').toBe(0)
   release()
   // Then everything still arrives: the shared pictures and the offline copy.
-  await expect.poll(() => run(slow, 'userSc.length>0&&userSc.every(u=>userUrl.has(u.id))'), { timeout: 60000 }).toBe(true)
+  await expect.poll(() => run(slow, 'app.userSc.length>0&&app.userSc.every(u=>sunset.userUrl.has(u.id))'), { timeout: 60000 }).toBe(true)
   await expect.poll(() => slow.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 60000 }).toBe(true)
   await ctx.close()
 })
@@ -121,7 +121,7 @@ test('a background picture added on one device shows on another and on its LED',
   await openApp(page)
   const other = await newDevice(browser)
   await page.waitForTimeout(1500)
-  const before = await run(other.page, 'userSc.length')
+  const before = await run(other.page, 'app.userSc.length')
   // A 4000×2250 photo-like JPEG made in the page, uploaded through the real file input.
   const jpg = await page.evaluate(() => {
     const c = document.createElement('canvas'); c.width = 4000; c.height = 2250
@@ -133,10 +133,10 @@ test('a background picture added on one device shows on another and on its LED',
   })
   await tab(page, '画面')
   await page.locator('#imgfile').setInputFiles({ name: '营会海报.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpg.split(',')[1], 'base64') })
-  await expect.poll(() => run(other.page, 'userSc.length'), { timeout: 15000 }).toBe(before + 1)
+  await expect.poll(() => run(other.page, 'app.userSc.length'), { timeout: 15000 }).toBe(before + 1)
   // The list arrives first, then the file (instant locally, about half a second from a deployed site).
-  await expect.poll(() => run(other.page, 'userUrl.has(userSc[userSc.length-1].id)'), { timeout: 15000 }).toBe(true)
-  const info = await run(other.page, `(async()=>{const u=userSc[userSc.length-1],b=await(await fetch(userUrl.get(u.id))).blob(),bm=await createImageBitmap(b);return {name:u.name,type:b.type,w:bm.width,small:b.size<600000}})()`)
+  await expect.poll(() => run(other.page, 'sunset.userUrl.has(app.userSc.at(-1).id)'), { timeout: 15000 }).toBe(true)
+  const info = await run(other.page, `(async()=>{const u=app.userSc.at(-1),b=await(await fetch(sunset.userUrl.get(u.id))).blob(),bm=await createImageBitmap(b);return {name:u.name,type:b.type,w:bm.width,small:b.size<600000}})()`)
   expect(info).toEqual({ name: '营会海报', type: 'image/webp', w: 1920, small: true })
 
   const led = await openLED(other.page)
@@ -191,7 +191,7 @@ test('every button works without page errors, and the shortcuts too', async ({ p
 
 // The song with the most lyric pages, readied and started with GO.
 async function longestSong(page: Page) {
-  const no = await run(page, 'app.db.songs.reduce((a,b)=>Sunset.splitPages(b).length>Sunset.splitPages(a).length?b:a).id')
+  const no = await run(page, 'app.db.songs.reduce((a,b)=>sunset.splitPages(b).length>sunset.splitPages(a).length?b:a).id')
   await prepare(page, no)
   await page.getByRole('button', { name: 'GO　开始演唱' }).click()
   return page.locator('#body .tile').count()
@@ -314,7 +314,7 @@ test('LED page: user pictures it cannot read from this device are sent by the co
   await led.waitForTimeout(500)
   await run(page, `(async()=>{const c=document.createElement('canvas');c.width=64;c.height=36;c.getContext('2d').fillRect(0,0,64,36)
     const b=await new Promise(r=>c.toBlob(r,'image/png')),id='f'.repeat(64)
-    gotImage({id,blob:b});setUserScenes([...userSc,{id,name:'内存图',dark:true}]);scene(scenes.length-1)})()`)
+    sunset.gotImage({id,blob:b});sunset.setUserScenes([...app.userSc,{id,name:'内存图',dark:true}]);sunset.scene(app.scenes.length-1)})()`)
   await expect.poll(() => led.evaluate(() => getComputedStyle([...document.querySelectorAll('#out .picture')].pop()!).backgroundImage.startsWith('url("blob:')), { timeout: 5000 }).toBe(true)
 })
 
@@ -426,7 +426,7 @@ test('曲库 filter, a song added in the editor, 转场 and a JSON backup work t
   await expect(page.locator('#tryframe .stage .slide').first()).toBeAttached()
   await page.getByRole('button', { name: '应用并保存' }).click()
   await expect(page.locator('#fxpanel')).toBeHidden()
-  expect(await run(page, 'plain(app.db.fx)[1]')).toEqual([1, 200, 0])
+  expect(await run(page, 'sunset.plain(app.db.fx)[1]')).toEqual([1, 200, 0])
 
   await tab(page, '设置')
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '导出 JSON' }).click()])
@@ -436,4 +436,26 @@ test('曲库 filter, a song added in the editor, 转场 and a JSON backup work t
   await expect(page.locator('#toast')).toHaveText('导入完成')
   expect(await run(page, `[app.tab,app.db.size!==7,app.db.songs.some(s=>s.name===${JSON.stringify(name)})]`)).toEqual([0, true, true])
   expect(errors).toEqual([])
+})
+
+test('a song clicked in the list starts with Enter, the same as GO', async ({ page }) => {
+  await openApp(page)
+  await prepare(page, 2)
+  expect(await run(page, 'app.view.type')).toBe('home') // choosing a song leaves the LED alone
+  const song = (no: number) => page.locator('#pool button').filter({ has: page.locator('b', { hasText: new RegExp('^0' + no + '$') }) })
+  const now = () => run(page, '[app.view.type,app.live?.id,app.idx,app.tab,app.db.played.includes(app.live?.id)]')
+  await tab(page, '曲库')
+  await song(2).click()
+  await page.keyboard.press('Enter')
+  expect(await now()).toEqual(['title', 2, -1, 0, true])
+  await page.keyboard.press('Space')
+  await page.keyboard.press('Enter') // during the song: nothing restarts
+  expect(await now()).toEqual(['lyrics', 2, 0, 0, true])
+  // Another song, moved to with the keyboard: the first Enter chooses it, the second starts it.
+  await run(page, 'app.db.songs.find(s=>s.id===3).on=true')
+  await song(3).focus()
+  await page.keyboard.press('Enter')
+  expect([await run(page, 'app.prep'), await run(page, 'app.live.id')]).toEqual([3, 2])
+  await page.keyboard.press('Enter')
+  expect(await now()).toEqual(['title', 3, -1, 0, true])
 })

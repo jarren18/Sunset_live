@@ -1,17 +1,23 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import { app } from '../../app/src/state/app.svelte'
 import Songs from '../../app/src/ui/Songs.svelte'
 
+// What the buttons call, recorded instead of run.
+const { calls, stub } = vi.hoisted(() => {
+  const calls: unknown[][] = []
+  return { calls, stub: (...names: string[]) => Object.fromEntries(names.map(n => [n, (...a: unknown[]) => { calls.push([n, ...a]) }])) }
+})
+vi.mock('../../app/src/control/show', () => stub('go', 'reveal', 'pick'))
+vi.mock('../../app/src/ui/editor', () => stub('edit'))
+
 // 预备歌曲 and the song list follow the store: a song picked, a search typed, or a change from another device
-// (applied by the old page script into the store) shows without anything redrawing it by hand.
+// (applied to the store by control/cloud.ts) shows without anything redrawing it by hand.
 describe('song list', () => {
   let aside: HTMLElement, c: ReturnType<typeof mount>
-  const calls: unknown[][] = []
   const song = (id: number, name: string, more = {}) => ({ id, name, artist: '', key: '', bpm: '', lead: '', note: '', lyrics: '', lines: 2, manual: false, on: true, ...more })
   beforeEach(() => {
     calls.length = 0
-    for (const f of ['go', 'reveal', 'edit', 'pick']) (window as any)[f] = (...a: unknown[]) => calls.push([f, ...a])
     Object.assign(app, {
       loaded: true, prep: 2, search: '',
       db: { version: 1, played: [3], songs: [song(1, '找自己'), song(2, '稻香', { key: 'C', bpm: '82', lead: '小明', lyrics: 'a\nb\nc\nd\ne' }), song(3, '微笑', { artist: '某歌手' }), song(4, '夏天的风', { on: false })] },
@@ -51,6 +57,15 @@ describe('song list', () => {
     for (const b of aside.querySelectorAll('#ready button')) (b as HTMLElement).click()
     ;[...aside.querySelectorAll('button')].find(b => b.textContent === '＋ 加歌')!.click()
     expect(calls).toEqual([['pick', 1], ['go'], ['reveal'], ['edit', 2], ['edit']])
+  })
+
+  it('Enter on the ready song is GO, once; on another song it does not start anything', () => {
+    const [first, ready] = aside.querySelectorAll('#pool button') as any as HTMLElement[]
+    const enter = (b: HTMLElement, more = {}) => { const e = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...more }); b.dispatchEvent(e); return e.defaultPrevented }
+    expect([enter(first), calls]).toEqual([false, []]) // left to the browser: Enter clicks the button, which chooses the song
+    ready.focus()
+    expect([enter(ready, { repeat: true }), calls]).toEqual([true, []])
+    expect([enter(ready), calls, document.activeElement === ready]).toEqual([true, [['go']], false])
   })
 
   it('changes from another device show by themselves', () => {

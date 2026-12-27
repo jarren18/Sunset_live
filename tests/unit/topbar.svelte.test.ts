@@ -4,13 +4,20 @@ import { app, toast } from '../../app/src/state/app.svelte'
 import TopBar from '../../app/src/ui/TopBar.svelte'
 import Toast from '../../app/src/ui/Toast.svelte'
 
-// The top bar and the toast follow the store: whatever the old page script (or another device) changes shows by itself.
+// What the buttons call, recorded instead of run.
+const { calls, stub } = vi.hoisted(() => {
+  const calls: unknown[][] = []
+  return { calls, stub: (...names: string[]) => Object.fromEntries(names.map(n => [n, (...a: unknown[]) => { calls.push([n, ...a]) }])) }
+})
+vi.mock('../../app/src/control/show', () => stub('offFx'))
+vi.mock('../../app/src/control/led', () => stub('openLED'))
+vi.mock('../../app/src/ui/fxpanel', () => stub('config'))
+
+// The top bar and the toast follow the store: whatever an action or another device changes shows by itself.
 describe('top bar', () => {
   let header: HTMLElement, bar: ReturnType<typeof mount>
-  const calls: string[] = []
   beforeEach(() => {
     calls.length = 0
-    for (const f of ['render', 'config', 'offFx', 'openLED']) (window as any)[f] = () => calls.push(f)
     Object.assign(app, { db: { version: 1, motion: true }, tab: 0, storage: '本机已保存', cloudText: '', led: false })
     header = document.createElement('header'); document.body.append(header)
     bar = mount(TopBar, { target: header }); flushSync()
@@ -26,8 +33,9 @@ describe('top bar', () => {
   })
 
   it('a tab click opens the tab, and a tab opened elsewhere is shown as active', () => {
+    const n = app.redraws
     ;(header.querySelectorAll('#nav button')[2] as HTMLElement).click(); flushSync()
-    expect([app.tab, calls]).toEqual([2, ['render']])
+    expect([app.tab, app.redraws]).toEqual([2, n + 1])
     expect(q('#nav .active').textContent).toBe('曲库')
     app.tab = 3; flushSync()
     expect(q('#nav .active').textContent).toBe('画面')
@@ -44,7 +52,7 @@ describe('top bar', () => {
     app.db.motion = false; flushSync()
     expect([q('#fxkill').textContent, q('#fxkill').className]).toEqual(['恢复动画', 'warn'])
     for (const b of header.querySelectorAll(':scope > button')) (b as HTMLElement).click()
-    expect(calls).toEqual(['config', 'offFx', 'openLED'])
+    expect(calls).toEqual([['config'], ['offFx'], ['openLED']])
   })
 
   it('shows 停用动画 before the library has loaded', () => {

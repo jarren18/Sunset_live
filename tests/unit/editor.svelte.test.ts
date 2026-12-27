@@ -5,15 +5,20 @@ import { edit, saveSong, cancelEdit } from '../../app/src/ui/editor'
 import { config } from '../../app/src/ui/fxpanel'
 import { presets } from '../../app/src/shared/frame'
 
+// Recorded instead of run: saving, and drawing the try-out frame.
+const called = vi.hoisted(() => [] as string[])
+vi.mock('../../app/src/control/songs', () => ({ refresh: () => { called.push('refresh') } }))
+vi.mock('../../app/src/control/cloud', () => ({ commit: () => { called.push('commit') } }))
+vi.mock('../../app/src/control/screen', () => ({ drawFrame: () => {} }))
+vi.mock('../../app/src/control/scenes', () => ({ slide: () => '' }))
+vi.mock('../../app/src/control/library', () => ({ newUid: () => 'fresh' }))
+
 const song = (id: number, name: string, more = {}) => ({ id, uid: 'uid-' + id, name, cat: 0, artist: '', key: '', bpm: '', lead: '', note: '', lyrics: 'a\nb\nc', lines: 2, manual: false, on: true, ask: true, draw: true, ...more })
 const el = (id: string) => document.getElementById(id) as any
 const type = (id: string, v: string) => { el(id).value = v; el(id).dispatchEvent(new Event('input', { bubbles: true })); flushSync() }
-const called: string[] = []
 beforeEach(() => {
   called.length = 0
   document.body.innerHTML = '<dialog id="editor"></dialog><dialog id="fxpanel"></dialog>'
-  for (const f of ['refresh', 'commit', 'drawFrame', 'slide']) (window as any)[f] = () => { called.push(f) }
-  ;(window as any).newUid = () => 'fresh'
   Object.assign(app, { prep: 1, search: '稻', editing: null, scenes: ['一', '二'], db: { version: 1, seq: 3, theme: 0, ratio: 2, motion: true, songs: [song(1, '找自己'), song(2, '稻香')] } })
 })
 

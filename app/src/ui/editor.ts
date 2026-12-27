@@ -1,8 +1,10 @@
-// Opens, saves and closes the song editor (#editor, Editor.svelte). The page script calls these for its buttons and
-// Ctrl+S. app.editing is the permanent id of the song being edited: changes to it from other devices wait until the
-// editor closes, and saving finds the song again even if its number has changed meanwhile.
+// Opens, saves and closes the song editor (#editor, Editor.svelte). The buttons and Ctrl+S (control/keys.ts) call these.
+// app.editing is the permanent id of the song being edited: changes to it from other devices wait until the editor
+// closes, and saving finds the song again even if its number has changed meanwhile.
 import { mount, unmount, flushSync } from 'svelte'
-import { app, legacy, plain, toast } from '../state/app.svelte'
+import { app, plain, toast } from '../state/app.svelte'
+import { newUid } from '../control/library'
+import { refresh } from '../control/songs'
 import { BASE_SONG } from '../shared/fields'
 import { num } from '../shared/format'
 import Editor from './Editor.svelte'
@@ -38,13 +40,13 @@ export function saveSong() {
   if (t) { Object.assign(t, s, { id: t.id, uid: t.uid }); s.id = t.id }
   else {
     s.id = app.db.seq++
-    s.uid = legacy('newUid')
+    s.uid = newUid()
     app.db.songs.push(s)
     if (app.editing) toast('原歌曲已被其他设备删除，已另存为新歌')
   }
   if (s.on) app.prep = s.id
   app.search = ''
   dialog().close()
-  legacy('refresh')
+  refresh()
   toast('已保存 · 按 GO 载入最新版本')
 }

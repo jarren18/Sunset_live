@@ -13,7 +13,7 @@ export async function openApp(page: Page) {
   await page.goto('/')
   await expect(page.locator('#link')).toContainText('云端已同步', { timeout: remote ? 90_000 : 30_000 })
   const lib = testLibrary() // on a deployed site: stop before touching anything if this is not the throwaway library
-  if (lib) expect(await run(page, 'cloud.lib')).toBe(lib.id)
+  if (lib) expect(await run(page, 'sunset.library()')).toBe(lib.id)
   return errors
 }
 

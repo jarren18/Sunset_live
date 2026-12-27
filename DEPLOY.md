@@ -232,10 +232,10 @@ A second site with its own database and picture bucket, on the real Cloudflare l
    ```
    app/index.html            control page markup
    app/led.html              LED page (/led), drawn by app/src/led/main.ts
-   app/src/main.ts           entry: styles, shared store, shared modules, starts the page script
-   app/src/state/            the control page's shared store (Svelte 5 runes), used by the page script and the Svelte parts
-   app/src/ui/               the Svelte parts of the control page (so far: top bar, toast, song list, LED preview buttons, the 现场 tab)
-   app/src/legacy/app.js     the control page script (being replaced by Svelte, one area at a time, in Phase 3)
+   app/src/main.ts           entry: styles, components, then the library, LED link, shortcuts and cloud
+   app/src/state/            the control page's shared store (Svelte 5 runes)
+   app/src/ui/               everything on the control page's screen (Svelte components), the song editor, 转场 and JSON backup
+   app/src/control/          what the buttons and shortcuts do: library, scenes, led, screen, cloud, show, games, songs, keys
    app/src/shared/           song fields, song hash, lyric pages, slide renderer, frame drawing and transitions (unit-tested)
    app/src/sync/             sync engine (runs in a Web Worker)
    app/src/assets/bg/        the 10 built-in backgrounds

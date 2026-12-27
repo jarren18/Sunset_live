@@ -1,56 +1,56 @@
-// Entry point of the control page. It loads the styles, sets up the shared store (state/app.svelte.ts), gives the
-// page script (legacy/app.js) the shared modules through window.Sunset, mounts the Svelte parts, then starts that
-// script. The page script stays a classic script for now because its inline onclick handlers rely on its global
-// functions and variables; Phase 3 replaces it with Svelte components, one area at a time.
+// Entry point of the control page: the styles, the components, then the library, the LED link, the shortcuts and the
+// cloud. Shared state is in state/, what the buttons do in control/, the components in ui/.
 import './styles.css'
-import legacyUrl from './legacy/app.js?url'
-import { BASE_SONG, CATS, SONG_FIELDS } from './shared/fields'
-import { songHash } from './shared/songHash'
-import { splitPages } from './shared/lyrics'
-import { renderSlide } from './shared/slide'
-import { esc, num } from './shared/format'
-import { drawFrame, finishAll, rules } from './shared/frame'
-import { startSync } from './sync/start'
 import { mount } from 'svelte'
-import { app, bridge, plain, toast, pages } from './state/app.svelte'
+import { app, plain, redraw } from './state/app.svelte'
+import { splitPages } from './shared/lyrics'
+import { settle, synced } from './control/firstSync'
+import { load, move, pack, song } from './control/library'
+import { BUILTIN, setUserScenes, userUrl } from './control/scenes'
+import { gotImage, paint } from './control/screen'
+import { openLED, startLed } from './control/led'
+import { cloud, startCloud, tell } from './control/cloud'
+import { demo, project, scene, send } from './control/show'
+import { startKeys } from './control/keys'
+import { cancelEdit, edit, saveSong } from './ui/editor'
+import { config } from './ui/fxpanel'
 import TopBar from './ui/TopBar.svelte'
 import Toast from './ui/Toast.svelte'
 import Songs from './ui/Songs.svelte'
 import Stage from './ui/Stage.svelte'
-import { showTab } from './ui/body'
-import { edit, saveSong, cancelEdit } from './ui/editor'
-import { config } from './ui/fxpanel'
+import Body from './ui/Body.svelte'
 
-// Resolves when the first sync has finished or failed (or after 30 s at most). The big downloads, all the backgrounds
-// for the preview and for offline use, wait for it, so on a slow connection they don't hold up the song library.
-let settle!: () => void
-const synced = new Promise<void>(ok => { settle = ok })
-setTimeout(settle, 30000)
-const startSyncFirst: typeof startSync = (init, onmessage) => startSync(init, e => {
-  if (e.data.t === 'status' && e.data.s !== 'busy') settle()
-  onmessage(e)
-})
+app.db = pack().data
+app.scenes = [...BUILTIN]
 
-bridge(window)
-Object.assign(window, {
-  SONG_FIELDS,
-  songHash,
-  app, // the store, also for the browser tests
-  edit, saveSong, cancelEdit, config,
-  Sunset: { BASE_SONG, CATS, splitPages, pages, renderSlide, esc, num, plain, toast, showTab, startSync: startSyncFirst, synced, drawFrame, finishAll, rules },
-})
-
-// The parts already in Svelte. They follow the store, so they are correct before and after the page script starts.
+// They follow the store, so they are correct before and after the library has loaded.
 mount(TopBar, { target: document.querySelector('header')! })
 mount(Toast, { target: document.getElementById('toast')! })
 mount(Songs, { target: document.querySelector('aside')! })
 mount(Stage, { target: document.querySelector('main')!, anchor: document.querySelector('aside')! })
+mount(Body, { target: document.getElementById('body')! })
 
-const page = document.createElement('script')
-page.src = legacyUrl
-document.body.append(page)
+async function start() {
+  setTimeout(settle, 30000)
+  startLed()
+  startKeys()
+  addEventListener('resize', () => { if (app.loaded) paint() })
+  await load()
+  paint(); redraw()
+  await startCloud()
+}
+start()
 
 // Keeps the page and backgrounds on the device so the site also opens without internet (scripts/sw.js).
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !import.meta.env.DEV) {
   synced.then(() => navigator.serviceWorker.register('/sw.js')).catch(() => {})
 }
+
+// For the browser tests only: the store, and what they need to set up situations a user cannot make on demand.
+Object.assign(window, {
+  app,
+  sunset: {
+    plain, splitPages, song, move, edit, saveSong, cancelEdit, config, project, send, scene, demo, redraw, openLED,
+    userUrl, gotImage, setUserScenes, tell, library: () => cloud?.lib,
+  },
+})
