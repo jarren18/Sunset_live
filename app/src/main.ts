@@ -1,6 +1,7 @@
 // Entry point of the control page: the styles, the components, then the library, the LED link, the shortcuts and the
 // cloud. Shared state is in state/, what the buttons do in control/, the components in ui/.
 import './styles.css'
+import './theme.css'
 import { mount } from 'svelte'
 import { app, plain, redraw } from './state/app.svelte'
 import { splitPages } from './shared/lyrics'
@@ -12,6 +13,7 @@ import { openLED, startLed } from './control/led'
 import { cloud, startCloud, tell } from './control/cloud'
 import { demo, project, scene, send } from './control/show'
 import { startKeys } from './control/keys'
+import { startLook } from './control/look'
 import { cancelEdit, edit, saveSong } from './ui/editor'
 import { config } from './ui/fxpanel'
 import TopBar from './ui/TopBar.svelte'
@@ -23,6 +25,7 @@ import Body from './ui/Body.svelte'
 
 app.db = pack().data
 app.scenes = [...BUILTIN]
+startLook()
 
 // They follow the store, so they are correct before and after the library has loaded.
 mount(TopBar, { target: document.querySelector('header')! })
