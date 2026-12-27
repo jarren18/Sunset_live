@@ -27,6 +27,7 @@
   "env": {
     "staging": {
       "name": "sunset-live-staging",
+      "vars": { "ALLOW_TEST_LIBRARIES": "1" }, // staging only: browser tests use throwaway song libraries (tests/e2e/isolate.ts)
       "d1_databases": [
         {
           "binding": "DB",

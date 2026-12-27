@@ -23,3 +23,6 @@ export interface Song {
 
 // Defaults for a new song (everything except id, uid, name and cat).
 export const BASE_SONG = { artist: '', key: '', bpm: '', lead: '', note: '', lyrics: '', lines: 2, on: true, ask: true, draw: true, manual: false }
+
+// Song categories (分类); a song's `cat` is the position in this list.
+export const CATS = ['轻松一下', '一起嗨', '有点心动', '有点 Emo', '给我力量', '青春与回忆']

@@ -168,7 +168,7 @@ What changes for users:
 
 | Text | Meaning |
 |---|---|
-| 云端已同步 | Everything on this device is in the cloud |
+| 云端已同步 | The song list is up to date and everything on this device is in the cloud. On a first visit, shared pictures and the offline copy may still be downloading |
 | 云端同步中 | Sending or receiving changes |
 | 离线 · N 项待同步 | No connection; N changes queued, sent automatically later |
 | 云端离线 | No connection, nothing queued |
@@ -210,7 +210,7 @@ A second site with its own database and picture bucket, on the real Cloudflare l
    | Deploy command | `npx wrangler d1 migrations apply DB --remote --env staging && npx wrangler deploy --env staging` |
 4. To try a change: push it to the `staging` branch, wait for the build, then test on `https://sunset-live-staging.<your-subdomain>.workers.dev`.
    Merge into `main` only after it works there.
-5. To run the browser tests against staging (never against the live site: they edit the shared song list):
+5. To run the browser tests against staging (each run uses a throwaway copy of the song list; the live site refuses them):
    `E2E_BASE_URL=https://sunset-live-staging.sunset-live.workers.dev npx playwright test --project app --no-deps`
    (PowerShell: `$env:E2E_BASE_URL='https://sunset-live-staging.sunset-live.workers.dev'; npx playwright test --project app --no-deps`).
    The screenshot tests are skipped there: the 设置 page shows the site's own address.
@@ -222,20 +222,24 @@ A second site with its own database and picture bucket, on the real Cloudflare l
 3. Checks:
    | Command | What it runs |
    |---|---|
-   | `npm run check` | TypeScript type check |
-   | `npm test` | Unit tests (shared modules), API tests inside Cloudflare's runtime (local D1, R2, Durable Objects), and the multi-device sync simulation |
+   | `npm run check` | TypeScript type check, Svelte components included |
+   | `npm test` | Unit tests (shared modules), the shared store (Svelte, in a browser-like page), API tests inside Cloudflare's runtime (local D1, R2, Durable Objects), and the multi-device sync simulation |
    | `npm run test:e2e` | Browser tests (Playwright): sync between devices, the editor, offline mode, the LED window, pictures, restore, every button, the layout, and a screenshot comparison of every screen |
    The browser tests use the installed Edge locally and Playwright's Chromium in CI. The screenshot comparison runs only locally (its baselines are Windows screenshots).
    After an intended visual change, update the baselines with `npx playwright test visual --update-snapshots` and check the new images before committing.
+   The browser tests act through the page's buttons and keys, and read state from the shared store (`window.app`), so they keep working while Phase 3 moves the page to Svelte.
 4. Project layout:
    ```
    app/index.html            control page markup
    app/led.html              LED page (/led), drawn by app/src/led/main.ts
-   app/src/main.ts           entry: styles, shared modules, starts the page script
-   app/src/legacy/app.js     the control page script (moved unchanged; replaced by Svelte in Phase 3)
+   app/src/main.ts           entry: styles, shared store, shared modules, starts the page script
+   app/src/state/            the control page's shared store (Svelte 5 runes), used by the page script and the Svelte parts
+   app/src/ui/               the Svelte parts of the control page (so far: top bar, toast, song list, LED preview buttons, the 现场 tab)
+   app/src/legacy/app.js     the control page script (being replaced by Svelte, one area at a time, in Phase 3)
    app/src/shared/           song fields, song hash, lyric pages, slide renderer, frame drawing and transitions (unit-tested)
    app/src/sync/             sync engine (runs in a Web Worker)
    app/src/assets/bg/        the 10 built-in backgrounds
+   app/public/               files served as they are (favicon.svg, the tab icon)
    worker/index.js           API and the LibraryHub Durable Object
    migrations/               database schema
    scripts/                  postbuild (service worker list), sw.js template, e2e server

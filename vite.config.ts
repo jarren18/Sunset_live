@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite'
+import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { resolve } from 'node:path'
 
 // The site is built from app/ into dist/, which the Worker serves as static assets.
@@ -6,6 +7,7 @@ import { resolve } from 'node:path'
 // scripts/postbuild.mjs then writes dist/sw.js (the offline cache list) from the built files.
 export default defineConfig({
   root: 'app',
+  plugins: [svelte()],
   build: {
     outDir: '../dist',
     emptyOutDir: true,

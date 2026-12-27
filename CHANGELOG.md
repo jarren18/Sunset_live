@@ -1,5 +1,80 @@
 # Changelog
 
+## 2026-12-27 — Enter saves in the song editor
+
+- **Enter in a text field of the song editor saves the song.** It used to act as 取消, because 取消 was the form's first button. In the lyrics box, Enter still starts a new line; Esc and 取消 still cancel.
+
+## 2026-12-27 — Phase 3, steps 3.5 and 3.6: the other tabs, the song editor, 转场 and backup in Svelte
+
+Everything on screen is now Svelte. An old and a new version were driven through the same 30 steps side by side: the screens look the same and the song library ends up the same.
+- **互动, 曲库, 画面 and 设置** are components (`app/src/ui/InteractTab`, `LibraryTab`, `ScreenTab`, `SettingsTab`), and so are **最近删除** (`Trash`), the **song editor** (`Editor`) and the **转场 panel** (`FxPanel`).
+- **Fixed: the category filter in 曲库** did nothing (choosing a category caused an error). It now shows only that category.
+- **转场:** the highlighted preset updates as soon as a time or direction is changed, instead of at the next effect change.
+- **导入 JSON** checks the file in its own module (`app/src/shared/backup.ts`) with its own tests.
+- The old page script (`legacy/app.js`) has only the actions, keyboard shortcuts and sync messages left; step 3.7 moves those.
+- **Tests:** 28 new unit and component tests, and a browser test for the filter, the editor, 转场 and the JSON backup.
+
+## 2026-12-27 — Background number only; tests no longer touch staging's songs
+
+- **LED 当前画面:** the button between ‹ and › shows only the background's number (03), without its name. The names are still in 画面.
+- **Browser tests against staging use a throwaway copy of the song list.** They used to edit the real one: 38 of its 41 songs ended up switched off and five lost their lyrics. Both are repaired.
+- **The tests refuse to run against the live site**, which cannot create test libraries.
+
+## 2026-12-27 — Faster first sync on a slow connection
+
+- **The song library syncs first.** On a new device, the downloads of all the backgrounds (for the preview and for offline use) now wait until the first sync has finished or failed, or 30 s at most.
+- **云端已同步 no longer waits for shared pictures to download.** They appear as they arrive. Pictures still being uploaded or deleted show as 云端同步中, as before.
+- **Before going offline on a new device**, give the pictures and backgrounds time to finish: 云端已同步 now means the songs are synced, not that every picture is stored on the device.
+- **Tests:** a new browser test holds back every background and picture and checks that a new device still syncs, then that everything arrives.
+
+## 2026-12-26 — Phase 3, step 3.4: the 现场 tab (lyric grid) in Svelte
+
+Nothing changes on screen: the screenshots of every screen match.
+- **The 现场 tab is a Svelte component** (`app/src/ui/LiveTab.svelte`): the live song, 结束画面, 歌名 T, 隐藏 / 恢复 L, ← 上页, 下一页 →, the page counter, and the lyric cards (current page active, next page marked). Before the first GO it shows how to start and how many songs still need lyrics.
+- **It updates by itself** while the tab is open. Going to the next page no longer patches the cards by hand; the cards follow the page on the LED.
+- The grid still scrolls so the current and next card stay in view: the cards are updated first, then the scroll is worked out, as before.
+- The other tabs (互动, 曲库, 画面, 设置) are still drawn by the old page script.
+- **Tests:** 6 new component tests (before GO, cards and their text, current and next card, 隐藏, buttons, a song without lyrics). 16 browser tests and 49 others pass.
+
+## 2026-12-26 — Phase 3, step 3.3: LED 当前画面 in Svelte
+
+Nothing changes on screen: the screenshots of every screen match.
+- **LED 当前画面 is a Svelte component** (`app/src/ui/Stage.svelte`): the title and what is on the LED (HOME, LYRICS …), the background buttons ‹ › with the background's name, 逐首轮换 / 手动换景, and 主背景 H, 纯背景, 撤回, 黑屏.
+- **The preview frame itself is still drawn by the same code as before**, which the LED page shares, so what the audience sees is drawn exactly as before. The component only owns the labels and buttons around it.
+- The background names (built-in and added by users) are in the shared store, so a picture added or renamed on another device updates the button by itself.
+- **Tests:** 5 new component tests and a new browser test that clicks every preview button and checks the LED window follows (backgrounds, 主背景, 黑屏, 纯背景, 撤回, 逐首轮换, opening 画面). 16 browser tests and 43 others pass.
+
+## 2026-12-26 — Tab icon
+
+- **The sunset icon** (`app/public/favicon.svg`, from `svg/gemini-svg.svg`) now shows in the browser tab of the control page and the LED page. It is part of the offline copy too. Nothing else changes on screen.
+
+## 2026-12-26 — Phase 3, step 3.2: the song list in Svelte
+
+Nothing changes on screen: the screenshots of every screen match.
+- **预备歌曲 and the song list are a Svelte component** (`app/src/ui/Songs.svelte`): the ready song with GO, 揭晓 and 编辑, the search box, ＋ 加歌, and the songs switched on (number, name, 已唱, page count).
+- **It updates by itself:** picking a song, typing a search, or a change from another device (a new name, new lyrics, a song switched off, a renumbered song) shows without the old page script redrawing the list.
+- **No flash at start:** the list stays empty until the library has loaded, as before, instead of briefly showing the built-in songs.
+- **Lyric pages are worked out in one place** (the shared store), for the list and the old page script alike.
+- **Tests:** 6 new component tests for the song list. 14 browser tests and 38 others pass.
+
+## 2026-12-26 — Phase 3, step 3.1: the top bar in Svelte
+
+Nothing changes on screen: the screenshots of every screen match.
+- **The top bar is a Svelte component** (`app/src/ui/TopBar.svelte`): the name, the tabs, 转场, 停用动画 / 恢复动画, the status text (本机已保存 · 云端已同步 · LED 已连接) and 打开 LED ↗. It follows the shared store, so the active tab, the status and the animation button update by themselves; the old page script no longer redraws them.
+- **The toast message at the bottom is a Svelte component** (`app/src/ui/Toast.svelte`), shown for 2.4 s as before.
+- The old page script lost the code that drew these (the tab buttons, the status text, the animation button, the toast timer).
+- **Type check now covers Svelte files** (`npm run check`).
+- **Size:** the control page's script is 28 KB compressed, up from 15 KB (the Svelte runtime). It is cached after the first visit and works offline as before.
+- **Tests:** 6 new component tests (buttons and order, tabs, status text, the animation button, the toast timing) and a new browser test (停用动画 back and forth, a toast showing and hiding). 14 browser tests and 32 others pass.
+
+## 2026-12-26 — Phase 3, step 3.0: shared store and tests for the Svelte move
+
+Nothing changes on screen. This prepares the control page to be rebuilt in Svelte, one area at a time.
+- **One shared store** (`app/src/state/app.svelte.ts`, Svelte 5) now holds what the whole screen uses: the library, the current tab, what is on the LED, the live song and page, the song in 预备歌曲, and the save, cloud and LED status. The old page script reads and writes it under the same names, so the Svelte parts that replace it will update by themselves when anything changes.
+- **Copies before leaving the page:** the store's values are reactive proxies, so the library is copied to plain data before it goes to the sync worker or this device's database.
+- **Browser tests use the real buttons and keys** (tabs, the song list search, GO, 编辑, 删除, 打开 LED, the lyric cards) and read state from the store, instead of calling the old script's functions. Three set-ups no user can make on demand (a race while editing, a picture only in memory, another device's pictures) still call page functions, and will move with their areas.
+- **Tests:** 4 new store tests (old-script writes reach Svelte, deep changes too, stable song objects, copies can be sent). 13 browser tests (screenshots unchanged) and 26 others pass.
+
 ## 2026-12-26 — Phase 2: the LED is its own page
 
 - **打开 LED opens `/led`, a page of its own** that runs on its own thread. Before, the control page drew into the pop-up on its own thread, so anything heavy on the control page (searching, a remote update, editing) could make the LED stutter.

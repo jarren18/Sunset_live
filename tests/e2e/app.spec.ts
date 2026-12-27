@@ -1,20 +1,23 @@
 import { test, expect, type Page } from '@playwright/test'
-import { openApp, newDevice, run } from './helpers'
+import { openApp, newDevice, run, tab, prepare, editSong, setLyrics, openLED } from './helpers'
+import { isolate } from './isolate'
 
 // The whole app in a real browser against a local Worker. Each test opens fresh devices (separate storage).
 // The site library is shared by every test, so tests only check songs they change themselves.
+
+const lyricsOf = (page: Page, no: number) => run(page, `app.db.songs.find(s=>s.id===${no})?.lyrics`)
 
 test('a lyrics edit typed in the editor reaches another device in about a second', async ({ page, browser }) => {
   const errors = await openApp(page)
   const other = await newDevice(browser)
   await page.waitForTimeout(1500) // live connections open
-  const name = await run(page, 'song(prep).name')
-  await page.getByRole('button', { name: '编辑' }).first().click()
+  const name = await run(page, 'app.db.songs.find(s=>s.id===app.prep).name')
+  await page.locator('#ready').getByRole('button', { name: '编辑' }).click()
   await page.locator('#elyrics').fill('大家都看得到 ' + Date.now())
   const text = await page.locator('#elyrics').inputValue()
   const t0 = Date.now()
   await page.locator('#form button.hot').first().click()
-  await expect.poll(() => run(other.page, `db.songs.find(s=>s.name===${JSON.stringify(name)}).lyrics`), { timeout: 5000 }).toBe(text)
+  await expect.poll(() => run(other.page, `app.db.songs.find(s=>s.name===${JSON.stringify(name)}).lyrics`), { timeout: 5000 }).toBe(text)
   expect(Date.now() - t0).toBeLessThan(3000)
   expect([...errors, ...other.errors]).toEqual([])
   await other.ctx.close()
@@ -24,29 +27,30 @@ test('a remote edit made while the editor is open is applied after 取消', asyn
   await openApp(page)
   const other = await newDevice(browser)
   await page.waitForTimeout(1500)
-  await run(page, 'edit(3)')
+  await editSong(page, 3)
   const text = '远端改的 ' + Date.now()
-  await run(other.page, `(song(3).lyrics=${JSON.stringify(text)},commit())`)
+  await setLyrics(other.page, 3, text)
   await page.waitForTimeout(2500)
-  expect(await run(page, 'song(3).lyrics'), 'held while the editor is open').not.toBe(text)
-  await run(page, '(dirty=false,cancelEdit())')
-  await expect.poll(() => run(page, 'song(3).lyrics'), { timeout: 8000 }).toBe(text)
+  expect(await lyricsOf(page, 3), 'held while the editor is open').not.toBe(text)
+  await page.locator('#editor').getByRole('button', { name: '取消' }).click()
+  await expect.poll(() => lyricsOf(page, 3), { timeout: 8000 }).toBe(text)
   await other.ctx.close()
 })
 
+// A race no user can make on demand: another device renumbers the song while it is open in the editor.
 test('saving in the editor after the song was renumbered saves the right song', async ({ page }) => {
   await openApp(page)
-  const r = await run(page, `(()=>{const a=song(5),uid=a.uid,other=song(6).name;edit(5);$('elyrics').value='编辑中';move(a,6);saveSong()
-    return {no:db.songs.find(s=>s.uid===uid).id,lyrics:db.songs.find(s=>s.uid===uid).lyrics,otherOk:db.songs.find(s=>s.name===other).lyrics!=='编辑中',unique:new Set(db.songs.map(s=>s.uid)).size===db.songs.length}})()`)
+  const r = await run(page, `(()=>{const a=song(5),uid=a.uid,other=song(6).name;edit(5);$('elyrics').value='编辑中';$('elyrics').dispatchEvent(new Event('input',{bubbles:true}));move(a,6);saveSong()
+    return {no:app.db.songs.find(s=>s.uid===uid).id,lyrics:app.db.songs.find(s=>s.uid===uid).lyrics,otherOk:app.db.songs.find(s=>s.name===other).lyrics!=='编辑中',unique:new Set(app.db.songs.map(s=>s.uid)).size===app.db.songs.length}})()`)
   expect(r).toEqual({ no: 6, lyrics: '编辑中', otherOk: true, unique: true })
 })
 
-test('works offline after one visit: app, songs and backgrounds on the preview and the LED', async ({ page, context }) => {
+test('works offline after one visit: app, songs and backgrounds on the preview and the LED', async ({ page }) => {
   await openApp(page)
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 15000 }).toBe(true)
-  await context.setOffline(true)
+  await page.context().setOffline(true)
   await page.reload()
-  expect(await run(page, 'db.songs.length')).toBeGreaterThan(30)
+  expect(await run(page, 'app.db.songs.length')).toBeGreaterThan(30)
   const width = (p: Page) => p.evaluate(async () => {
     const pic = document.querySelector('.stage .picture')!, im = document.createElement('img')
     im.src = getComputedStyle(pic).backgroundImage.slice(5, -2)
@@ -54,17 +58,52 @@ test('works offline after one visit: app, songs and backgrounds on the preview a
   })
   await page.waitForTimeout(1000)
   expect(await width(page)).toBeGreaterThan(1000)
-  const [led] = await Promise.all([context.waitForEvent('page'), run(page, 'openLED()')])
-  await led.waitForURL(/\/led/)
+  const led = await openLED(page)
   await led.waitForTimeout(1200)
   expect(await width(led)).toBeGreaterThan(1000)
 
-  const text = '断网时改的 ' + Date.now()
-  await run(page, `(song(7).lyrics=${JSON.stringify(text)},commit())`)
+  await setLyrics(page, 7, '断网时改的 ' + Date.now())
   await expect(page.locator('#link')).toContainText('离线', { timeout: 15000 })
-  await context.setOffline(false)
+  await page.context().setOffline(false)
   await run(page, "dispatchEvent(new Event('online'))")
   await expect(page.locator('#link')).toContainText('云端已同步', { timeout: 70000 })
+})
+
+// A first visit on a slow connection: the big downloads must not hold up the song library.
+test('a new device syncs before the backgrounds and shared pictures have downloaded', async ({ page, browser }) => {
+  await openApp(page)
+  if (!await run(page, 'userSc.length')) { // at least one shared picture
+    await run(page, `(async()=>{const c=document.createElement('canvas');c.width=320;c.height=180;c.getContext('2d').fillRect(0,0,320,180)
+      const file=await new Promise(r=>c.toBlob(r,'image/png'));syncW.postMessage({t:'addImage',file,name:'慢速测试'})})()`)
+    await expect.poll(() => run(page, 'userSc.length')).toBeGreaterThan(0)
+    await expect(page.locator('#link')).toContainText('云端已同步', { timeout: 15000 })
+  }
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  await isolate(ctx)
+  let release!: () => void
+  const held = new Promise<void>(ok => { release = ok }), asked: { path: string; at: number }[] = []
+  await ctx.route(/\/assets\/sc\d.*\.webp|\/api\/image\/get/, async route => {
+    asked.push({ path: new URL(route.request().url()).pathname, at: Date.now() })
+    await held
+    await route.continue().catch(() => {})
+  })
+  const slow = await ctx.newPage()
+  // The moment 云端已同步 first shows, noted in the page itself.
+  await slow.addInitScript(() => {
+    new MutationObserver(() => { const w = window as any; if (!w.syncedAt && document.getElementById('link')?.textContent?.includes('云端已同步')) w.syncedAt = Date.now() })
+      .observe(document, { subtree: true, childList: true, characterData: true })
+  })
+  await slow.goto('/', { waitUntil: 'commit' })
+  await expect(slow.locator('#link')).toContainText('云端已同步', { timeout: 30000 })
+  const at = await run(slow, 'syncedAt')
+  // Only the background on the preview was asked for before the sync finished, not all ten.
+  expect(new Set(asked.filter(a => a.at < at && a.path.startsWith('/assets/')).map(a => a.path)).size).toBeLessThanOrEqual(1)
+  expect(await run(slow, 'userUrl.size'), 'pictures still downloading').toBe(0)
+  release()
+  // Then everything still arrives: the shared pictures and the offline copy.
+  await expect.poll(() => run(slow, 'userSc.length>0&&userSc.every(u=>userUrl.has(u.id))'), { timeout: 60000 }).toBe(true)
+  await expect.poll(() => slow.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 60000 }).toBe(true)
+  await ctx.close()
 })
 
 test('local-only changes (background, GO) send no sync requests', async ({ page }) => {
@@ -73,12 +112,12 @@ test('local-only changes (background, GO) send no sync requests', async ({ page 
   let calls = 0
   page.on('request', r => { if (r.url().endsWith('/api/sync')) calls++ })
   for (let i = 0; i < 6; i++) { await page.keyboard.press(']'); await page.waitForTimeout(300) }
-  await run(page, 'go()')
+  await page.getByRole('button', { name: 'GO　开始演唱' }).click()
   await page.waitForTimeout(1500)
   expect(calls).toBe(0)
 })
 
-test('a background picture added on one device shows on another and on its LED', async ({ page, browser, context }) => {
+test('a background picture added on one device shows on another and on its LED', async ({ page, browser }) => {
   await openApp(page)
   const other = await newDevice(browser)
   await page.waitForTimeout(1500)
@@ -92,7 +131,7 @@ test('a background picture added on one device shows on another and on its LED',
     x.fillStyle = '#' + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0'); x.fillRect(0, 0, 200, 200) // unique per run: same pictures are stored once
     return c.toDataURL('image/jpeg', 0.95)
   })
-  await run(page, 'tab=3;render()')
+  await tab(page, '画面')
   await page.locator('#imgfile').setInputFiles({ name: '营会海报.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpg.split(',')[1], 'base64') })
   await expect.poll(() => run(other.page, 'userSc.length'), { timeout: 15000 }).toBe(before + 1)
   // The list arrives first, then the file (instant locally, about half a second from a deployed site).
@@ -100,9 +139,9 @@ test('a background picture added on one device shows on another and on its LED',
   const info = await run(other.page, `(async()=>{const u=userSc[userSc.length-1],b=await(await fetch(userUrl.get(u.id))).blob(),bm=await createImageBitmap(b);return {name:u.name,type:b.type,w:bm.width,small:b.size<600000}})()`)
   expect(info).toEqual({ name: '营会海报', type: 'image/webp', w: 1920, small: true })
 
-  const [led] = await Promise.all([other.ctx.waitForEvent('page'), run(other.page, 'openLED()')])
-  await led.waitForURL(/\/led/)
-  await run(other.page, 'scene(scenes.length-1)')
+  const led = await openLED(other.page)
+  await tab(other.page, '画面')
+  await other.page.locator('.gallery button').filter({ hasText: '营会海报' }).last().click()
   await expect.poll(() => led.evaluate(() => getComputedStyle([...document.querySelectorAll('#out .picture')].pop()!).backgroundImage.startsWith('url("blob:')), { timeout: 5000 }).toBe(true)
   await other.ctx.close()
 })
@@ -112,63 +151,84 @@ test('deleted songs can be restored from 最近删除 and come back on every dev
   await openApp(page)
   const other = await newDevice(browser)
   await page.waitForTimeout(1500)
-  const name = await run(page, 'song(9).name')
-  await run(page, 'tab=2;render();del(9)')
-  await expect.poll(() => run(other.page, 'song(9)?.name ?? null')).toBe(null)
+  const name = await run(page, 'app.db.songs.find(s=>s.id===9).name')
+  await tab(page, '曲库')
+  await page.locator('#body .row').filter({ hasText: /^09　/ }).getByRole('button', { name: '删除' }).click()
+  await expect.poll(() => run(other.page, 'app.db.songs.find(s=>s.id===9)?.name ?? null')).toBe(null)
   await page.locator('#body details summary').first().click()
   await page.locator('#trashsongs').getByRole('button', { name: '恢复' }).first().click()
-  await expect.poll(() => run(other.page, `db.songs.some(s=>s.name===${JSON.stringify(name)})`), { timeout: 10000 }).toBe(true)
+  await expect.poll(() => run(other.page, `app.db.songs.some(s=>s.name===${JSON.stringify(name)})`), { timeout: 10000 }).toBe(true)
   await other.ctx.close()
 })
 
-test('every button works without page errors, and the shortcuts too', async ({ page, context }) => {
+test('every button works without page errors, and the shortcuts too', async ({ page }) => {
   page.on('dialog', d => d.dismiss()) // nothing is deleted or reset
   const errors = await openApp(page)
-  await Promise.all([context.waitForEvent('page'), run(page, 'openLED()')])
+  await openLED(page)
   let clicks = 0
   for (let t = 0; t < 5; t++) {
-    await run(page, `tab=${t};render()`)
+    await page.locator('#nav button').nth(t).click()
     const n = await page.locator('main button, header button').count()
     for (let i = 0; i < n; i++) {
-      const clicked = await run(page, `(()=>{if(tab!==${t}){tab=${t};render()}const b=document.querySelectorAll('main button, header button')[${i}]
+      // In the page, so a click that re-renders the list does not shift the next index; back to this tab first.
+      const clicked = await run(page, `(()=>{if(app.tab!==${t})document.querySelectorAll('#nav button')[${t}].click();const b=document.querySelectorAll('main button, header button')[${i}]
         if(!b||b.disabled||/删除|开始新场次|导入|添加背景图|打开 LED/.test(b.textContent))return false;b.click();return true})()`)
       if (clicked) clicks++
-      await run(page, "(()=>{for(const d of document.querySelectorAll('dialog[open]'))d.close();if(rolling)stop()})()")
+      // Close dialogs and stop a song spin (喊停 does nothing when none is running).
+      await run(page, "(()=>{for(const d of document.querySelectorAll('dialog[open]'))d.close();[...document.querySelectorAll('button')].find(b=>b.textContent==='喊停 Space')?.click()})()")
     }
   }
-  await run(page, 'tab=0;render();pick(2);go()')
+  await tab(page, '现场')
+  await prepare(page, 2)
+  await page.getByRole('button', { name: 'GO　开始演唱' }).click()
   for (const k of [' ', 'ArrowRight', 'ArrowLeft', 'c', 'b', '2', 'l', 'l', 't', 'h', '[', ']']) await page.keyboard.press(k)
-  await run(page, 'tab=1;render()')
+  await tab(page, '互动')
   for (const k of ['s', 'm', 'v', 'r', ' ', 'g', 'F8']) await page.keyboard.press(k)
   expect(clicks).toBeGreaterThan(60)
-  expect(await run(page, 'view.type')).toBe('black')
+  expect(await run(page, 'app.view.type')).toBe('black')
   expect(errors).toEqual([])
 })
 
+// The song with the most lyric pages, readied and started with GO.
+async function longestSong(page: Page) {
+  const no = await run(page, 'app.db.songs.reduce((a,b)=>Sunset.splitPages(b).length>Sunset.splitPages(a).length?b:a).id')
+  await prepare(page, no)
+  await page.getByRole('button', { name: 'GO　开始演唱' }).click()
+  return page.locator('#body .tile').count()
+}
+
 test('the lyric grid follows the current page: it and the next card stay in view, forwards and back', async ({ page }) => {
   await openApp(page)
-  await run(page, 'db.songs.forEach(s=>s.on=true);let s=db.songs.reduce((a,b)=>pages(b).length>pages(a).length?b:a);pick(s.id);go()')
-  const n = await run(page, 'pages(live).length')
+  const n = await longestSong(page)
   expect(n).toBeGreaterThan(20)
-  const inView = (i: number) => run(page, `(()=>{const r=$('body').getBoundingClientRect(),c=document.querySelectorAll('.tile'),a=c[${i}].getBoundingClientRect(),b=(c[${i}+1]||c[${i}]).getBoundingClientRect();return a.top>=r.top&&b.bottom<=r.bottom})()`)
+  const inView = (i: number) => page.evaluate(i => {
+    const r = document.getElementById('body')!.getBoundingClientRect(), c = document.querySelectorAll('.tile')
+    const a = c[i].getBoundingClientRect(), b = (c[i + 1] || c[i]).getBoundingClientRect()
+    return a.top >= r.top && b.bottom <= r.bottom
+  }, i)
+  const scrollTop = () => page.evaluate(() => document.getElementById('body')!.scrollTop)
   // Space from the song title goes to page 1, then on; ← goes back.
   for (let i = 0; i < n; i++) {
     await page.keyboard.press('Space')
-    await expect.poll(() => run(page, 'idx')).toBe(i)
+    await expect.poll(() => run(page, 'app.idx')).toBe(i)
     await expect.poll(() => inView(i), { timeout: 3000 }).toBe(true)
   }
-  expect(await run(page, "$('body').scrollTop")).toBeGreaterThan(0)
+  expect(await scrollTop()).toBeGreaterThan(0)
   for (let i = n - 2; i >= 0; i--) {
     await page.keyboard.press('ArrowLeft')
-    await expect.poll(() => run(page, 'idx')).toBe(i)
+    await expect.poll(() => run(page, 'app.idx')).toBe(i)
     await expect.poll(() => inView(i), { timeout: 3000 }).toBe(true)
   }
-  await expect.poll(() => run(page, "$('body').scrollTop"), { timeout: 3000 }).toBe(0)
+  await expect.poll(scrollTop, { timeout: 3000 }).toBe(0)
 })
 
 test('layout: LED preview fixed top-left with the songs scrolling under it, tabs 70% on the right; one column on phones', async ({ page }) => {
   await openApp(page)
-  const box = async () => run(page, `({side:document.querySelector('aside').getBoundingClientRect().toJSON(),stage:$('stagebox').getBoundingClientRect().toJSON(),body:$('body').getBoundingClientRect().toJSON(),hscroll:document.documentElement.scrollWidth>innerWidth,pageScroll:document.documentElement.scrollHeight>innerHeight})`)
+  const box = async () => page.evaluate(() => ({
+    side: document.querySelector('aside')!.getBoundingClientRect().toJSON(), stage: document.getElementById('stagebox')!.getBoundingClientRect().toJSON(),
+    body: document.getElementById('body')!.getBoundingClientRect().toJSON(),
+    hscroll: document.documentElement.scrollWidth > innerWidth, pageScroll: document.documentElement.scrollHeight > innerHeight,
+  }))
   let b: any = await box()
   expect(b.stage.x).toBeLessThan(b.body.x)
   expect(b.side.x).toBe(b.stage.x)
@@ -177,16 +237,18 @@ test('layout: LED preview fixed top-left with the songs scrolling under it, tabs
   expect(b.side.bottom).toBeLessThanOrEqual(900)
   expect([b.hscroll, b.pageScroll]).toEqual([false, false])
   // Scrolling the song list or the tab content leaves the preview where it is.
-  // The button test before this one may have switched every song off (shared data): list them all here, without saving.
-  await run(page, 'db.songs.forEach(s=>s.on=true);list()')
-  await expect.poll(() => run(page, "document.querySelector('aside').scrollHeight > document.querySelector('aside').clientHeight")).toBe(true)
+  // An earlier test may have switched songs off (shared data): list them all on this device, without saving.
+  await run(page, 'app.db.songs.forEach(s=>s.on=true)')
+  await page.locator('#search').fill('0')
+  await page.locator('#search').fill('')
+  await expect.poll(() => page.evaluate(() => document.querySelector('aside')!.scrollHeight > document.querySelector('aside')!.clientHeight)).toBe(true)
   await page.mouse.move(b.side.x + 50, b.side.y + 150)
   await page.mouse.wheel(0, 600)
-  await run(page, "tab=2;render()")
+  await tab(page, '曲库')
   await page.mouse.move(b.body.x + 300, b.body.y + 200)
   await page.mouse.wheel(0, 800)
   await page.waitForTimeout(300)
-  const after: any = await run(page, `({stage:$('stagebox').getBoundingClientRect().y,side:document.querySelector('aside').scrollTop,body:$('body').scrollTop})`)
+  const after = await page.evaluate(() => ({ stage: document.getElementById('stagebox')!.getBoundingClientRect().y, side: document.querySelector('aside')!.scrollTop, body: document.getElementById('body')!.scrollTop }))
   expect(after.stage).toBe(b.stage.y)
   expect(after.side).toBeGreaterThan(0)
   expect(after.body).toBeGreaterThan(0)
@@ -197,14 +259,14 @@ test('layout: LED preview fixed top-left with the songs scrolling under it, tabs
 
 test('LED page: draws what the control page sends, keeps its frame through reloads, and reports its heartbeat', async ({ page, context }) => {
   await openApp(page)
-  await run(page, 'db.songs.forEach(s=>s.on=true);let s=db.songs.find(s=>pages(s).length>3);pick(s.id);go()')
-  const [led] = await Promise.all([context.waitForEvent('page'), run(page, 'openLED()')])
-  await led.waitForURL(/\/led\?c=/)
+  await longestSong(page)
+  const led = await openLED(page)
   await expect(page.locator('#link')).toContainText('LED 已连接', { timeout: 5000 })
-  const ledText = () => led.evaluate(() => document.querySelector('#out .front')?.textContent || '')
-  await run(page, 'lyric(2)')
-  const page3 = await run(page, 'pages(live)[2].text.replace(/\\s/g,"")')
-  await expect.poll(async () => (await ledText()).replace(/\s/g, '')).toBe(page3)
+  const flat = (t: string) => t.replace(/\s/g, '')
+  const ledText = async () => flat(await led.evaluate(() => document.querySelector('#out .front')?.textContent || ''))
+  await page.locator('#body .tile').nth(2).click()
+  const page3 = flat(await page.locator('#body .tile').nth(2).evaluate(t => { const c = t.cloneNode(true) as HTMLElement; c.querySelector('small')?.remove(); return c.textContent || '' }))
+  await expect.poll(ledText).toBe(page3)
 
   // The LED runs on its own thread: a control page busy for 700 ms does not make it skip frames.
   await led.evaluate(() => { const w = window as any; w.gaps = []; let t = performance.now(); const f = (n: number) => { w.gaps.push(n - t); t = n; requestAnimationFrame(f) }; requestAnimationFrame(f) })
@@ -216,25 +278,28 @@ test('LED page: draws what the control page sends, keeps its frame through reloa
   // The control page reloads (or crashes): the LED keeps the frame, then reconnects and follows again.
   await page.reload()
   await expect(page.locator('#link')).toContainText('云端已同步', { timeout: 30000 })
-  expect((await ledText()).replace(/\s/g, '')).not.toBe('')
+  expect(await ledText()).not.toBe('')
   await expect(page.locator('#link')).toContainText('LED 已连接', { timeout: 5000 })
   const pagesBefore = context.pages().length
-  await run(page, 'openLED()') // finds the same window by name; no second LED
+  await page.getByRole('button', { name: '打开 LED ↗' }).click() // the LED answers the heartbeat: no second window
   await page.waitForTimeout(300)
   expect(context.pages().length).toBe(pagesBefore)
-  await run(page, "project({type:'title',s:{name:'重连之后'}})")
-  await expect.poll(ledText).toContain('重连之后')
+  await prepare(page, 4)
+  await page.getByRole('button', { name: 'GO　开始演唱' }).click()
+  const title = flat(await run(page, 'app.db.songs.find(s=>s.id===4).name'))
+  await expect.poll(ledText).toContain(title)
 
   // The LED page reloads: the last frame is back at once, before the control page answers.
   await led.reload()
-  expect(await ledText()).toContain('重连之后')
+  expect(await ledText()).toContain(title)
 
   // Another control tab does not drive this LED.
   const other = await context.newPage()
   await openApp(other)
-  await run(other, "project({type:'title',s:{name:'别的标签页'}})")
+  await prepare(other, 5)
+  await other.getByRole('button', { name: 'GO　开始演唱' }).click()
   await page.waitForTimeout(500)
-  expect(await ledText()).toContain('重连之后')
+  expect(await ledText()).toContain(title)
   await other.close()
 
   // The LED closes: the status changes within a few seconds.
@@ -242,14 +307,133 @@ test('LED page: draws what the control page sends, keeps its frame through reloa
   await expect(page.locator('#link')).toContainText('仅预览', { timeout: 5000 })
 })
 
-test('LED page: user pictures it cannot read from this device are sent by the control page', async ({ page, context }) => {
+// A picture that exists only in the control page's memory (as in a private window) cannot be made through the UI.
+test('LED page: user pictures it cannot read from this device are sent by the control page', async ({ page }) => {
   await openApp(page)
-  const [led] = await Promise.all([context.waitForEvent('page'), run(page, 'openLED()')])
-  await led.waitForURL(/\/led/)
+  const led = await openLED(page)
   await led.waitForTimeout(500)
-  // A picture that exists only in the control page's memory (as in a private window), shown as the background.
   await run(page, `(async()=>{const c=document.createElement('canvas');c.width=64;c.height=36;c.getContext('2d').fillRect(0,0,64,36)
     const b=await new Promise(r=>c.toBlob(r,'image/png')),id='f'.repeat(64)
     gotImage({id,blob:b});setUserScenes([...userSc,{id,name:'内存图',dark:true}]);scene(scenes.length-1)})()`)
   await expect.poll(() => led.evaluate(() => getComputedStyle([...document.querySelectorAll('#out .picture')].pop()!).backgroundImage.startsWith('url("blob:')), { timeout: 5000 }).toBe(true)
+})
+
+test('top bar: 停用动画 switches back and forth, and toast messages show, then hide', async ({ page }) => {
+  await openApp(page)
+  const fx = page.locator('#fxkill'), toast = page.locator('#toast')
+  await expect(toast).toBeHidden()
+  await expect(fx).toHaveText('停用动画')
+  await fx.click()
+  await expect(fx).toHaveText('恢复动画')
+  await expect(fx).toHaveClass('warn')
+  expect(await run(page, 'app.db.motion')).toBe(false)
+  await fx.click()
+  await expect(fx).toHaveText('停用动画')
+  await expect(fx).not.toHaveClass('warn')
+  await openLED(page)
+  await expect(page.locator('#link')).toContainText('LED 已连接', { timeout: 5000 })
+  await page.getByRole('button', { name: '打开 LED ↗' }).click()
+  await expect(toast).toHaveText('LED 窗口已打开')
+  await expect(toast).toBeVisible()
+  await expect(toast).toBeHidden({ timeout: 4000 })
+})
+
+test('the tab icon is served for the control page and the LED page, also offline', async ({ page }) => {
+  await openApp(page)
+  for (const p of [page, await openLED(page)]) {
+    const href = await p.locator('link[rel=icon]').getAttribute('href')
+    const r = await p.request.get(href!)
+    expect([href, r.status(), r.headers()['content-type']]).toEqual(['/favicon.svg', 200, 'image/svg+xml'])
+  }
+  await expect.poll(() => page.evaluate(async () => !!(await caches.match('/favicon.svg'))), { timeout: 15000 }).toBe(true)
+})
+
+test('LED preview buttons: backgrounds, 逐首轮换, 主背景, 纯背景, 黑屏 and 撤回 reach the LED', async ({ page }) => {
+  await openApp(page)
+  const led = await openLED(page)
+  await expect(page.locator('#link')).toContainText('LED 已连接', { timeout: 5000 })
+  const onLED = () => led.evaluate(() => { const f = (window as any).ledFrame(); return f && f.v.type + ' ' + f.o.cls })
+  const stage = page.locator('#stagebox')
+  const btn = (name: string) => stage.getByRole('button', { name, exact: true })
+  const which = page.locator('#which')
+  const theme = () => run(page, 'app.db.theme')
+
+  const t0 = await theme()
+  await btn('›').click()
+  await expect.poll(theme).not.toBe(t0)
+  const t1 = await theme()
+  await expect(which).toHaveText(String(t1 + 1).padStart(2, '0'))
+  await btn('主背景 H').click()
+  await expect.poll(onLED).toBe('home sc' + t1)
+  await expect(page.locator('#status')).toHaveText('HOME')
+  await btn('‹').click()
+  await expect.poll(theme).toBe(t0)
+  await expect.poll(onLED).toBe('home sc' + t0)
+
+  await btn('黑屏').click()
+  await expect.poll(onLED).toBe('black sc' + t0)
+  await expect(page.locator('#status')).toHaveText('BLACK')
+  await btn('纯背景').click()
+  await expect.poll(onLED).toBe('blank sc' + t0)
+  await btn('撤回').click()
+  await expect.poll(onLED).toBe('black sc' + t0)
+
+  const cycle = page.locator('#cycle'), was = await cycle.textContent()
+  await cycle.click()
+  await expect(cycle).not.toHaveText(was!)
+  await expect(cycle).toHaveClass(was === '手动换景' ? 'active' : '')
+  await cycle.click()
+  await expect(cycle).toHaveText(was!)
+
+  await which.click()
+  await expect(page.locator('#nav .active')).toHaveText('画面')
+})
+
+test('曲库 filter, a song added in the editor, 转场 and a JSON backup work through the page', async ({ page }) => {
+  page.on('dialog', d => d.accept())
+  const errors = await openApp(page)
+  await tab(page, '曲库')
+  const all = await page.locator('#body article > .row .grow small').count()
+  await page.locator('#body select').selectOption({ label: '有点 Emo' })
+  const some = await run(page, 'app.db.songs.filter(s=>s.cat===3).length')
+  await expect(page.locator('#body article > .row .grow small')).toHaveCount(some)
+  expect(some).toBeLessThan(all)
+
+  const name = '新歌 ' + Date.now()
+  await page.getByRole('button', { name: '＋ 新增' }).click()
+  await expect(page.locator('#ename')).toBeFocused()
+  await page.locator('#ename').fill(name)
+  await page.locator('#elyrics').fill('[Verse]\n一\n二\n三')
+  await expect(page.locator('#npg')).toHaveText('分页预览 · 2 页')
+  await page.keyboard.press('Control+s')
+  await expect(page.locator('#editor')).toBeHidden()
+  await expect(page.locator('#ready h3')).toContainText(name)
+
+  // Enter in a text field saves (it used to press 取消); in the lyrics it is a new line.
+  await page.locator('#body select').selectOption({ label: '全部分类' })
+  const no = await run(page, 'app.prep')
+  await editSong(page, no)
+  await page.locator('#elyrics').press('Enter')
+  await expect(page.locator('#editor')).toBeVisible()
+  await page.locator('#eartist').fill('回车歌手')
+  await page.locator('#eartist').press('Enter')
+  await expect(page.locator('#editor')).toBeHidden()
+  await expect(page.locator('#toast')).toContainText('已保存')
+  expect(await run(page, `app.db.songs.find(s=>s.id===${no}).artist`)).toBe('回车歌手')
+
+  await page.getByRole('button', { name: '转场', exact: true }).click()
+  await page.getByRole('button', { name: 'Minimal' }).click()
+  await expect(page.locator('#tryframe .stage .slide').first()).toBeAttached()
+  await page.getByRole('button', { name: '应用并保存' }).click()
+  await expect(page.locator('#fxpanel')).toBeHidden()
+  expect(await run(page, 'plain(app.db.fx)[1]')).toEqual([1, 200, 0])
+
+  await tab(page, '设置')
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '导出 JSON' }).click()])
+  const path = await file.path()
+  await run(page, 'app.db.size=7')
+  await page.locator('#file').setInputFiles(path)
+  await expect(page.locator('#toast')).toHaveText('导入完成')
+  expect(await run(page, `[app.tab,app.db.size!==7,app.db.songs.some(s=>s.name===${JSON.stringify(name)})]`)).toEqual([0, true, true])
+  expect(errors).toEqual([])
 })

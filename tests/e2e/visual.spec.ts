@@ -7,7 +7,7 @@ test.describe('@visual same look', () => {
   test.skip(!!process.env.CI, 'baselines are Windows screenshots')
 
   const shot = async (page: Page, name: string) => {
-    await page.evaluate(() => { document.getElementById('toast')!.textContent = '' })
+    await page.evaluate(() => { (window as any).app.message = '' })
     await page.waitForTimeout(700)
     await expect(page).toHaveScreenshot(name + '.png', { fullPage: true, mask: [page.locator('#link')] })
   }
@@ -16,8 +16,8 @@ test.describe('@visual same look', () => {
     const errors = await openApp(page)
     await page.waitForTimeout(1500)
     for (let t = 0; t < 5; t++) {
-      // `tab` is a script-level variable, not a window property: set it the way the page's own buttons do.
-      await page.evaluate(t => { new Function(`tab=${t};render();scrollTo(0,0)`)() }, t)
+      await page.locator('#nav button').nth(t).click()
+      await page.evaluate(() => scrollTo(0, 0))
       await shot(page, 'tab' + t)
     }
     await page.evaluate(() => new Function('tab=0;render();demo()')())
