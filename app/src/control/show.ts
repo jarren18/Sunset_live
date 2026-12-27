@@ -64,9 +64,10 @@ function follow(i: number) {
   if (!a) return
   const n = c[i + 1] || a, box = document.getElementById('body')!
   if (box.scrollHeight <= box.clientHeight) { a.scrollIntoView({ block: 'nearest' }); return } // phones: the page scrolls, not the tab content
-  const r = box.getBoundingClientRect(), m = 24, top = a.getBoundingClientRect().top, bot = n.getBoundingClientRect().bottom
+  const r = box.getBoundingClientRect(), m = 24, start = r.top + parseFloat(getComputedStyle(box).paddingTop) // below the bar
+  const top = a.getBoundingClientRect().top, bot = n.getBoundingClientRect().bottom
   const d = i === 0 ? -box.scrollTop // page 1: back to the top, with the song name and buttons
-    : bot > r.bottom - m ? Math.min(bot - r.bottom + m, top - r.top - m) : top < r.top + m ? top - r.top - m : 0
+    : bot > r.bottom - m ? Math.min(bot - r.bottom + m, top - start - m) : top < start + m ? top - start - m : 0
   if (d) box.scrollBy({ top: d, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
 }
 

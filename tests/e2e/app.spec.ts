@@ -202,9 +202,9 @@ test('the lyric grid follows the current page: it and the next card stay in view
   const n = await longestSong(page)
   expect(n).toBeGreaterThan(20)
   const inView = (i: number) => page.evaluate(i => {
-    const r = document.getElementById('body')!.getBoundingClientRect(), c = document.querySelectorAll('.tile')
+    const r = document.getElementById('body')!.getBoundingClientRect(), c = document.querySelectorAll('.tile'), bar = document.getElementById('bar')!.getBoundingClientRect()
     const a = c[i].getBoundingClientRect(), b = (c[i + 1] || c[i]).getBoundingClientRect()
-    return a.top >= r.top && b.bottom <= r.bottom
+    return a.top >= bar.bottom && b.bottom <= r.bottom
   }, i)
   const scrollTop = () => page.evaluate(() => document.getElementById('body')!.scrollTop)
   // Space from the song title goes to page 1, then on; ← goes back.
@@ -246,7 +246,7 @@ test('layout: LED preview fixed top-left with the songs scrolling under it, tabs
     await tab(page, t)
     const k = await bar()
     expect(k, t).toMatchObject({ x: b.body.x, y: b.stage.y, rows: 1, gap: 17 })
-    expect(k.bottom).toBeLessThan((await box()).body.y)
+    expect(await page.locator('#body article').first().evaluate(e => e.getBoundingClientRect().y) - k.bottom).toBeCloseTo(16, 0)
   }
   await tab(page, '现场')
   expect(b.side.y - (await page.locator('#screen').evaluate(e => e.getBoundingClientRect().bottom))).toBeLessThan(45)
@@ -262,10 +262,20 @@ test('layout: LED preview fixed top-left with the songs scrolling under it, tabs
   await page.mouse.move(b.body.x + 300, b.body.y + 200)
   await page.mouse.wheel(0, 800)
   await page.waitForTimeout(300)
+  // Real glass: the content is now behind the bar and the songs behind 预备歌曲, both of which blur it and stay in place.
+  expect(await page.evaluate(() => ['bar', 'picker'].map(id => {
+    const e = document.getElementById(id)!, r = e.getBoundingClientRect(), in_ = document.elementsFromPoint(r.x + 60, r.bottom - 6).some(x => id === 'bar' ? x.closest('#body') : x.closest('#pool'))
+    return [getComputedStyle(e).backdropFilter.startsWith('blur'), in_]
+  }))).toEqual([[true, true], [true, true]])
+  expect(await page.locator('#ready button.hot').evaluate(e => e.getBoundingClientRect().y > document.querySelector('aside')!.getBoundingClientRect().y)).toBe(true)
   const after = await page.evaluate(() => ({ stage: document.getElementById('stagebox')!.getBoundingClientRect().y, side: document.querySelector('aside')!.scrollTop, body: document.getElementById('body')!.scrollTop, bar: document.getElementById('bar')!.getBoundingClientRect().y }))
   expect([after.stage, after.bar]).toEqual([b.stage.y, b.stage.y])
   expect(after.side).toBeGreaterThan(0)
   expect(after.body).toBeGreaterThan(0)
+  // When the bar needs two rows, the content starts lower.
+  await page.setViewportSize({ width: 920, height: 800 })
+  await page.locator('#body').evaluate(e => { e.scrollTop = 0 })
+  await expect.poll(async () => Math.round(await page.locator('#body article').first().evaluate(e => e.getBoundingClientRect().y) - (await bar()).bottom)).toBe(16)
   await page.setViewportSize({ width: 390, height: 844 })
   b = await box()
   const k = (await bar()).y

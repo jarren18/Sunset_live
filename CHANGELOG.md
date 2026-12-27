@@ -3,6 +3,7 @@
 ## 2026-12-27 — New look: glass panels on plain dark green
 
 - **The control page** has glass panels on plain #25342A, orange for the main buttons and mint for what is chosen or on the LED. All of it is in `app/src/theme.css`, which the LED page does not load: the LED looks exactly as before.
+- **The glass is easy to see:** panels are lighter at the top, with a lit edge and a shadow. The lyrics scroll under the button bar and the songs under 预备歌曲, which both blur what is behind them, so GO and the search are always in reach. The page being shown never ends up behind the bar. On phones nothing scrolls underneath, as before.
 - **现场:** larger lyric cards that say 正在投放 and 下一页, the song's buttons beside its name, and the shortcuts in one row.
 - **画面:** the fields are two by two, and 歌词字号 is a slider (still applied with 应用到 LED).
 - The status above the preview is in Chinese (主背景, 歌词 …). The dot in the top bar is mint when 云端已同步, otherwise orange.

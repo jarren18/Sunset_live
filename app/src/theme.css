@@ -1,26 +1,40 @@
 /* The control page's look: glass panels on plain dark green. Loaded by main.ts after styles.css
    (layout and base styles). The LED page does not load this file, so nothing here can change the LED; keep selectors
-   from matching what is inside the preview (.stage). Only the dialogs blur what is behind them: there is nothing to
-   blur behind the panels. */
+   from matching what is inside the preview (.stage). */
 :root {
-  --tint: rgba(16, 26, 20, .46); --edge: rgba(226, 245, 232, .2); --fill: rgba(226, 245, 232, .09);
+  --edge: rgba(255, 255, 255, .22); --fill: rgba(196, 240, 214, .115);
   --text: #f1f8f2; --soft: #d6e6d9; --muted: #c3d8c8; --amber: #ffbf87; --amber-text: #ffcb9c;
   --mint-fill: rgba(127, 240, 208, .2); --mint-edge: rgba(143, 245, 215, .85); --mint-text: #b8ffe9;
   color-scheme: dark; scrollbar-color: rgba(226, 245, 232, .35) transparent;
 }
 body { background: #25342a; color: var(--text) }
 
-/* Glass */
-header, article, dialog { background: var(--tint); border: 1px solid var(--edge); border-radius: 20px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2) }
-dialog { background: rgba(24, 35, 28, .84); -webkit-backdrop-filter: blur(28px) saturate(1.5); backdrop-filter: blur(28px) saturate(1.5); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), 0 24px 60px rgba(7, 13, 9, .5) }
-dialog::backdrop { background: rgba(7, 13, 9, .6) }
-@media (prefers-reduced-transparency: reduce) { dialog { background: #18231c; -webkit-backdrop-filter: none; backdrop-filter: none } }
-.panel { background: rgba(226, 245, 232, .07); border-color: rgba(226, 245, 232, .16); border-radius: 14px }
+/* Glass: a light, see-through sheet that is brighter at the top, with a lit edge and a shadow. The bar, the 预备歌曲 head
+   and the dialogs lie over other content and frost it. Text on them must stay readable over anything behind. */
+header, article, dialog {
+  background: linear-gradient(rgba(196, 240, 214, .2), rgba(196, 240, 214, .085) 110px);
+  border: 1px solid; border-color: rgba(255, 255, 255, .42) rgba(255, 255, 255, .2) rgba(255, 255, 255, .13) rgba(255, 255, 255, .3); border-radius: 20px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), inset 0 0 26px rgba(255, 255, 255, .045), 0 16px 26px -14px rgba(4, 9, 6, .7);
+}
+#bar { background: linear-gradient(rgba(196, 240, 214, .15), rgba(196, 240, 214, .07)), rgba(37, 52, 42, .72) }
+#bar button:not(.active) { background: rgba(196, 240, 214, .08) }
+dialog { background: linear-gradient(rgba(196, 240, 214, .15), rgba(196, 240, 214, .06) 110px), rgba(30, 43, 34, .66); -webkit-backdrop-filter: blur(26px) saturate(1.7); backdrop-filter: blur(26px) saturate(1.7) }
+dialog::backdrop { background: rgba(7, 13, 9, .4) }
+@media (min-width: 901px) {
+  #bar, #picker { -webkit-backdrop-filter: blur(16px) saturate(1.7); backdrop-filter: blur(16px) saturate(1.7) }
+  #right { position: relative; overflow: hidden }
+  #right, aside { border-radius: 20px 20px 0 0 } /* what scrolls does not show beside the round corners */
+  #bar { position: absolute; inset: 0 0 auto; z-index: 2; margin: 0 }
+  #body { padding-top: calc(var(--bar, 70px) + 16px) } /* --bar: the bar's height, set by Bar.svelte */
+  #picker { position: sticky; top: 0; z-index: 1; margin: -10px -16px 10px; padding: 10px 16px 12px; border-radius: 19px 19px 16px 16px; border-bottom: 1px solid rgba(255, 255, 255, .2); background: rgba(52, 67, 58, .72); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 12px 18px -14px rgba(4, 9, 6, .8) }
+}
+@media (prefers-reduced-transparency: reduce) { #bar, #picker, dialog { background: #35443a; -webkit-backdrop-filter: none; backdrop-filter: none } }
+.panel { background: rgba(196, 240, 214, .085); border-color: rgba(255, 255, 255, .17); border-radius: 14px }
 
 /* Controls */
 :where(button, select, textarea, input:not([type=checkbox], [type=range])) { min-height: 44px }
 button, input, select, textarea { border-color: var(--edge); border-radius: 12px }
-button { background: var(--fill); padding: 8px 14px }
+button { background: var(--fill); padding: 8px 14px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2) }
 input, select, textarea { background: rgba(11, 19, 14, .42); border-color: rgba(226, 245, 232, .24) }
 option { background: #25342a; color: var(--text) }
 label input:not([type=checkbox]), label select, textarea { color: var(--text) }
@@ -45,7 +59,7 @@ hr { border-color: rgba(226, 245, 232, .16) }
 header { width: min(1768px, 100% - 32px); margin: 16px auto 0; padding: 8px 14px 8px 20px }
 header strong { display: inline-flex; align-items: center; gap: 10px }
 nav { margin-left: 10px; gap: 4px }
-nav button { background: none; border-color: transparent; color: var(--soft) }
+nav button { background: none; border-color: transparent; box-shadow: none; color: var(--soft) }
 #link { display: inline-flex; align-items: center; gap: 8px; margin: 0 6px }
 #link::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--amber) }
 #link.ok::before { background: #7ff0d0 }
@@ -60,7 +74,7 @@ article { margin-bottom: 16px }
 #which { font-variant-numeric: tabular-nums }
 #ready { min-height: 44px }
 #ready h3 { font-size: 18px }
-.song { min-height: 44px; margin-bottom: 6px; padding: 8px 14px; gap: 12px; background: rgba(226, 245, 232, .07); border-color: rgba(226, 245, 232, .16) }
+.song { min-height: 44px; margin-bottom: 6px; padding: 8px 14px; gap: 12px; background: rgba(196, 240, 214, .085); border-color: rgba(255, 255, 255, .17) }
 .song.active { background: var(--mint-fill); border-color: var(--mint-edge); color: var(--text) }
 .song b { color: var(--amber-text); font: inherit; font-variant-numeric: tabular-nums }
 
@@ -71,7 +85,7 @@ article { margin-bottom: 16px }
 .livehead p { margin: 0 }
 #cursorPage { margin-right: 6px; line-height: 44px; font-size: 15px; font-variant-numeric: tabular-nums }
 .pages { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 12px; margin: 16px 0 4px }
-.tile { display: flex; flex-direction: column; gap: 8px; min-height: 112px; padding: 14px 16px; border-radius: 14px; background: rgba(226, 245, 232, .07); border-color: rgba(226, 245, 232, .16); font-size: 19px }
+.tile { display: flex; flex-direction: column; gap: 8px; min-height: 112px; padding: 14px 16px; border-radius: 14px; background: rgba(196, 240, 214, .085); border-color: rgba(255, 255, 255, .17); font-size: 19px }
 .tile small { display: flex; justify-content: space-between; gap: 8px; margin: 0; font-weight: 400 }
 .tile small::after { font-weight: 600 }
 .tile.next { border-color: rgba(255, 191, 135, .85) }
