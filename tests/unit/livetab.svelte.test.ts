@@ -1,18 +1,24 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import { app, pages } from '../../app/src/state/app.svelte'
 import LiveTab from '../../app/src/ui/LiveTab.svelte'
+
+// What the buttons call, recorded instead of run.
+const { calls, stub } = vi.hoisted(() => {
+  const calls: unknown[][] = []
+  return { calls, stub: (...names: string[]) => Object.fromEntries(names.map(n => [n, (...a: unknown[]) => { calls.push([n, ...a]) }])) }
+})
+vi.mock('../../app/src/control/show', () => stub('send', 'toggle', 'lyric', 'demo'))
+vi.mock('../../app/src/ui/editor', () => stub('edit'))
 
 // The 现场 tab: the live song's lyric cards follow the store (the current page, the next one, what is on the LED),
 // and its buttons call the page.
 describe('现场 tab', () => {
   let box: HTMLElement, c: ReturnType<typeof mount>
-  const calls: unknown[][] = []
   const song = (id: number, name: string, more = {}) => ({ id, name, artist: '', key: '', bpm: '', lead: '', note: '', lyrics: '', lines: 2, manual: false, on: true, ...more })
   const live = song(5, '夏天的风', { artist: '某歌手', key: 'G', lyrics: '[Verse]\n第一行\n第二行\n第三行\n第四行\n[Chorus]\n副歌一\n副歌二' })
   beforeEach(() => {
     calls.length = 0
-    for (const f of ['send', 'toggle', 'lyric', 'edit', 'demo', 'render']) (window as any)[f] = (...a: unknown[]) => calls.push([f, ...a])
     Object.assign(app, { tab: 0, prep: 2, live: null, idx: -1, view: { type: 'home' }, db: { version: 1, songs: [song(1, '找自己'), song(2, '稻香', { lyrics: 'a\nb' })] } })
     box = document.createElement('section'); document.body.append(box)
     c = mount(LiveTab, { target: box }); flushSync()
@@ -64,6 +70,6 @@ describe('现场 tab', () => {
 
   it('打开互动台 opens the 互动 tab', () => {
     ;[...box.querySelectorAll('button')].find(b => b.textContent === '打开互动台')!.click()
-    expect([app.tab, calls]).toEqual([1, [['render']]])
+    expect([app.tab, calls]).toEqual([1, []])
   })
 })

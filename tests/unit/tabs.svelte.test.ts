@@ -1,30 +1,42 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { flushSync } from 'svelte'
-import { app } from '../../app/src/state/app.svelte'
-import { showTab } from '../../app/src/ui/body'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount, unmount, flushSync } from 'svelte'
+import { app, redraw } from '../../app/src/state/app.svelte'
+import Body from '../../app/src/ui/Body.svelte'
 
-// The 互动, 曲库, 画面 and 设置 tabs: they show the store, call the page, and start fresh when the page redraws them.
-const calls: unknown[][] = []
+// What the buttons call, recorded instead of run.
+const { calls, stub } = vi.hoisted(() => {
+  const calls: unknown[][] = []
+  return { calls, stub: (...names: string[]) => Object.fromEntries(names.map(n => [n, (...a: unknown[]) => { calls.push([n, ...a]) }])) }
+})
+vi.mock('../../app/src/control/games', () => stub('menu', 'mood', 'catalog', 'turn', 'vote', 'winner', 'spin', 'stop', 'game'))
+vi.mock('../../app/src/control/show', () => stub('lyric', 'reveal', 'send', 'toggle', 'demo', 'scene', 'removeImage', 'addImages', 'applyStyle'))
+vi.mock('../../app/src/control/songs', () => stub('switchOn', 'del', 'reset', 'resetAll'))
+vi.mock('../../app/src/control/cloud', () => stub('loadTrash', 'restoreSong', 'restoreImage'))
+vi.mock('../../app/src/control/library', () => stub('addDior'))
+vi.mock('../../app/src/ui/editor', () => stub('edit'))
+vi.mock('../../app/src/ui/fxpanel', () => stub('config'))
+
+// The 互动, 曲库, 画面 and 设置 tabs: they show the store, call the page, and start fresh at each redraw().
 const song = (id: number, name: string, more = {}) => ({ id, uid: 'uid-' + id, name, cat: 0, artist: '', key: '', bpm: '', lead: '', note: '', lyrics: '', lines: 2, manual: false, on: true, ask: true, draw: true, ...more })
 const q = (s: string) => document.querySelector('#body ' + s) as any
 const button = (t: string) => [...document.querySelectorAll('#body button')].find(b => b.textContent === t) as HTMLButtonElement
+let c: ReturnType<typeof mount>
 beforeEach(() => {
   document.body.innerHTML = '<section id="body"></section>'
   calls.length = 0
-  for (const f of ['catalog', 'turn', 'vote', 'winner', 'spin', 'stop', 'game', 'lyric', 'edit', 'switchOn', 'del', 'loadTrash', 'restoreSong', 'restoreImage', 'scene', 'removeImage', 'reset']) (window as any)[f] = (...a: unknown[]) => calls.push([f, ...a])
-  ;(window as any).body = () => showTab(app.tab)
   Object.assign(app, { loaded: true, idx: -1, prep: 1, pair: [], filter: -1, trash: null, scenes: ['河畔落日', '雨林萤火', '海报'], userSc: [{ id: 'ab'.repeat(32), name: '海报', dark: false }],
     db: { version: 1, theme: 1, ratio: 2, size: 10, name: '营会', played: [1], songs: [song(1, '找自己'), song(2, '稻香', { cat: 1, lyrics: 'a\nb\nc' }), song(3, '微笑', { ask: false }), song(4, '阿呆', { on: false })] } })
+  c = mount(Body, { target: document.getElementById('body')! })
 })
-afterEach(() => showTab(0))
-const open = (t: number) => { app.tab = t; showTab(t) }
+afterEach(() => { unmount(c) })
+const open = (t: number) => { app.tab = t; redraw() }
 
 describe('互动', () => {
   it('offers the songs open for requests and shows the last pair', () => {
     open(1)
     expect([...q('#A').options].map((o: any) => o.textContent)).toEqual(['01 找自己', '02 稻香'])
     expect([q('#A').value, q('#B').value]).toEqual(['1', '2'])
-    app.pair = [2, 1]; showTab(1)
+    app.pair = [2, 1]; redraw()
     expect([q('#A').value, q('#B').value]).toEqual(['2', '1'])
   })
   it('buttons call the page', () => {
@@ -83,4 +95,13 @@ it('设置 counts the songs sung', () => {
   expect(q('p').textContent).toContain('已唱 1 首')
   button('开始新场次').click()
   expect(calls).toEqual([['reset']])
+})
+
+it('nothing shows until the library has loaded; 现场 is not mounted again by a redraw', () => {
+  app.loaded = false; open(0)
+  expect(q('*')).toBe(null)
+  app.loaded = true; open(0)
+  const h = q('h3')
+  redraw()
+  expect([h.textContent, q('h3') === h]).toEqual(['现场快捷键', true])
 })

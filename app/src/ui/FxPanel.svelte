@@ -2,7 +2,10 @@
      the LED. Nothing is saved until 应用并保存. ui/fxpanel.ts opens it in #fxpanel. -->
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { app, legacy, plain, toast } from '../state/app.svelte'
+  import { app, plain, toast } from '../state/app.svelte'
+  import { commit } from '../control/cloud'
+  import { slide } from '../control/scenes'
+  import { drawFrame } from '../control/screen'
   import { effects, roles, presets, rules, type Fx } from '../shared/frame'
 
   let { close }: { close: () => void } = $props()
@@ -22,7 +25,7 @@
   function time(i: number, el: HTMLInputElement) { fx[i][1] = Math.max(0, Math.min(2000, +el.value)); el.value = String(fx[i][1]) }
   function save() {
     app.db.fx = plain(fx); app.db.motion = enabled
-    legacy('commit'); close(); toast('转场已保存')
+    commit(); close(); toast('转场已保存')
   }
 
   // Shows the "before" slide, then the "after" one with row i's transition.
@@ -36,11 +39,11 @@
     if (i === 6) b = { type: 'end' }
     frame.style.aspectRatio = ['16/9', '2/1', '7/4'][app.db.ratio]
     frame.replaceChildren()
-    legacy('drawFrame', frame, legacy('slide', a), a, app.db.theme, [0, 0, 0])
+    drawFrame(frame, slide(a), a, app.db.theme, [0, 0, 0])
     message = '后台预览 · ' + roles[i] + ' · ' + effects[fx[i][0]]
     setTimeout(() => {
       if (t !== trial || !frame?.closest('dialog')?.open) return
-      legacy('drawFrame', frame, legacy('slide', b), b, i === 2 ? (app.db.theme + 1) % app.scenes.length : app.db.theme, enabled ? plain(fx[i]) : [0, 0, 0])
+      drawFrame(frame, slide(b), b, i === 2 ? (app.db.theme + 1) % app.scenes.length : app.db.theme, enabled ? plain(fx[i]) : [0, 0, 0])
     }, 290)
   }
 </script>
