@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { openApp, newDevice, run, tab, prepare, editSong, setLyrics, openLED } from './helpers'
+import { isolate } from './isolate'
 
 // The whole app in a real browser against a local Worker. Each test opens fresh devices (separate storage).
 // The site library is shared by every test, so tests only check songs they change themselves.
@@ -78,6 +79,7 @@ test('a new device syncs before the backgrounds and shared pictures have downloa
     await expect(page.locator('#link')).toContainText('云端已同步', { timeout: 15000 })
   }
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  await isolate(ctx)
   let release!: () => void
   const held = new Promise<void>(ok => { release = ok }), asked: { path: string; at: number }[] = []
   await ctx.route(/\/assets\/sc\d.*\.webp|\/api\/image\/get/, async route => {
@@ -360,7 +362,7 @@ test('LED preview buttons: backgrounds, 逐首轮换, 主背景, 纯背景, 黑�
   await btn('›').click()
   await expect.poll(theme).not.toBe(t0)
   const t1 = await theme()
-  await expect(which).toHaveText(new RegExp('^' + String(t1 + 1).padStart(2, '0') + ' '))
+  await expect(which).toHaveText(String(t1 + 1).padStart(2, '0'))
   await btn('主背景 H').click()
   await expect.poll(onLED).toBe('home sc' + t1)
   await expect(page.locator('#status')).toHaveText('HOME')

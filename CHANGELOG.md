@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-27 — Background number only; tests no longer touch staging's songs
+
+- **LED 当前画面:** the button between ‹ and › shows only the background's number (03), without its name. The names are still in 画面.
+- **Browser tests against staging use a throwaway copy of the song list.** They used to edit the real one: 38 of its 41 songs ended up switched off and five lost their lyrics. Both are repaired.
+- **The tests refuse to run against the live site**, which cannot create test libraries.
+
 ## 2026-12-27 — Faster first sync on a slow connection
 
 - **The song library syncs first.** On a new device, the downloads of all the backgrounds (for the preview and for offline use) now wait until the first sync has finished or failed, or 30 s at most.

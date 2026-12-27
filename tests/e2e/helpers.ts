@@ -1,4 +1,5 @@
 import { expect, type Browser, type Page } from '@playwright/test'
+import { isolate, testLibrary } from './isolate'
 
 // A deployed site (E2E_BASE_URL) over a real connection: a fresh browser downloads the backgrounds and every picture
 // before 云端已同步, which can take a minute on a slow line.
@@ -8,8 +9,11 @@ export const remote = !!process.env.E2E_BASE_URL
 export async function openApp(page: Page) {
   const errors: string[] = []
   page.on('pageerror', e => errors.push(e.message))
+  await isolate(page.context())
   await page.goto('/')
   await expect(page.locator('#link')).toContainText('云端已同步', { timeout: remote ? 90_000 : 30_000 })
+  const lib = testLibrary() // on a deployed site: stop before touching anything if this is not the throwaway library
+  if (lib) expect(await run(page, 'cloud.lib')).toBe(lib.id)
   return errors
 }
 

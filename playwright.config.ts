@@ -2,11 +2,12 @@ import { defineConfig } from '@playwright/test'
 
 // Browser tests against a local Worker (scripts/e2e-server.mjs). Locally they use the installed Edge;
 // in CI, Playwright's Chromium. Screenshot tests (@visual) compare against Windows baselines, so CI skips them.
-// E2E_BASE_URL runs them against a deployed site instead (staging only: they edit its shared song list).
+// E2E_BASE_URL runs them against a deployed site instead (staging only), on a throwaway copy of its song list.
 const port = process.env.E2E_PORT || '8788'
 const remote = process.env.E2E_BASE_URL
 export default defineConfig({
   testDir: 'tests/e2e',
+  globalSetup: './tests/e2e/isolate.ts', // a deployed site: a throwaway song library for this run
   timeout: remote ? 300_000 : 90_000, // a deployed site: several fresh browsers per test over a real connection
   fullyParallel: false,
   workers: 1,
