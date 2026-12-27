@@ -131,19 +131,6 @@ it('画面: the lyric size slider shows its value and is read by 应用到 LED',
   expect([calls, q('#size').value]).toEqual([[['applyStyle']], '12.5'])
 })
 
-it('玻璃模糊 is on by default, and kept on this device only', async () => {
-  const { startLook } = await import('../../app/src/control/look')
-  const off = () => document.documentElement.classList.contains('noblur')
-  localStorage.removeItem('sunset.look.blur'); startLook(); open(4)
-  const box = q('#blur'), before = JSON.stringify(app.db)
-  expect([box.checked, off()]).toEqual([true, false])
-  box.click(); flushSync()
-  expect([app.blur, off(), JSON.stringify(app.db), calls]).toEqual([false, true, before, []])
-  app.blur = true; startLook()
-  expect([app.blur, off()]).toEqual([false, true])
-  box.click(); expect(off()).toBe(false)
-})
-
 it('nothing shows until the library has loaded; 现场 is not mounted again by a redraw', () => {
   app.loaded = false; open(0)
   expect(q('*')).toBe(null)

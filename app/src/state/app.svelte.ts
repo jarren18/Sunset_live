@@ -20,7 +20,6 @@ export const app = $state({
   storage: '读取中', // 本机已保存 …
   cloudText: '', // 云端已同步 …
   led: false, // an LED window is connected
-  blur: true, // 玻璃模糊 (设置): the blur behind the panels, on this device
   message: '', // the toast at the bottom
   search: '', // the song list's search box
   scenes: [] as string[], // background names: the 10 built-in ones, then the ones users added

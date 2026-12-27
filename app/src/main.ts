@@ -13,7 +13,6 @@ import { openLED, startLed } from './control/led'
 import { cloud, startCloud, tell } from './control/cloud'
 import { demo, project, scene, send } from './control/show'
 import { startKeys } from './control/keys'
-import { startLook } from './control/look'
 import { cancelEdit, edit, saveSong } from './ui/editor'
 import { config } from './ui/fxpanel'
 import TopBar from './ui/TopBar.svelte'
@@ -25,7 +24,6 @@ import Body from './ui/Body.svelte'
 
 app.db = pack().data
 app.scenes = [...BUILTIN]
-startLook()
 
 // They follow the store, so they are correct before and after the library has loaded.
 mount(TopBar, { target: document.querySelector('header')! })

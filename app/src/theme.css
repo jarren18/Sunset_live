@@ -1,21 +1,20 @@
-/* The control page's look: panels of frosted glass over a setting sun on dark green. Loaded by main.ts after styles.css
+/* The control page's look: glass panels on plain dark green. Loaded by main.ts after styles.css
    (layout and base styles). The LED page does not load this file, so nothing here can change the LED; keep selectors
-   from matching what is inside the preview (.stage). 设置 → 玻璃模糊 turns the blur off (html.noblur, control/look.ts). */
+   from matching what is inside the preview (.stage). Only the dialogs blur what is behind them: there is nothing to
+   blur behind the panels. */
 :root {
-  --tint: rgba(16, 26, 20, .46); --edge: rgba(226, 245, 232, .2); --fill: rgba(226, 245, 232, .09); --solid: #2b3b30;
+  --tint: rgba(16, 26, 20, .46); --edge: rgba(226, 245, 232, .2); --fill: rgba(226, 245, 232, .09);
   --text: #f1f8f2; --soft: #d6e6d9; --muted: #c3d8c8; --amber: #ffbf87; --amber-text: #ffcb9c;
   --mint-fill: rgba(127, 240, 208, .2); --mint-edge: rgba(143, 245, 215, .85); --mint-text: #b8ffe9;
   color-scheme: dark; scrollbar-color: rgba(226, 245, 232, .35) transparent;
 }
 body { background: #25342a; color: var(--text) }
-body::before { content: ''; position: fixed; inset: 0; z-index: -1; background: #25342a url(./assets/sun.svg) center / cover no-repeat }
 
 /* Glass */
-header, article, dialog { background: var(--tint); border: 1px solid var(--edge); border-radius: 20px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2); -webkit-backdrop-filter: blur(28px) saturate(1.5); backdrop-filter: blur(28px) saturate(1.5) }
-dialog { background: rgba(24, 35, 28, .84); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), 0 24px 60px rgba(7, 13, 9, .5) }
+header, article, dialog { background: var(--tint); border: 1px solid var(--edge); border-radius: 20px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2) }
+dialog { background: rgba(24, 35, 28, .84); -webkit-backdrop-filter: blur(28px) saturate(1.5); backdrop-filter: blur(28px) saturate(1.5); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), 0 24px 60px rgba(7, 13, 9, .5) }
 dialog::backdrop { background: rgba(7, 13, 9, .6) }
-.noblur header, .noblur article, .noblur dialog { background: var(--solid); -webkit-backdrop-filter: none; backdrop-filter: none }
-@media (prefers-reduced-transparency: reduce) { header, article, dialog { background: var(--solid); -webkit-backdrop-filter: none; backdrop-filter: none } }
+@media (prefers-reduced-transparency: reduce) { dialog { background: #18231c; -webkit-backdrop-filter: none; backdrop-filter: none } }
 .panel { background: rgba(226, 245, 232, .07); border-color: rgba(226, 245, 232, .16); border-radius: 14px }
 
 /* Controls */

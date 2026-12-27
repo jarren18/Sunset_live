@@ -1,9 +1,8 @@
 # Changelog
 
-## 2026-12-27 — New look: glass panels on dark green
+## 2026-12-27 — New look: glass panels on plain dark green
 
-- **The control page** has frosted glass panels over a setting sun on #25342A, orange for the main buttons and mint for what is chosen or on the LED. All of it is in `app/src/theme.css`, which the LED page does not load: the LED looks exactly as before.
-- **设置 → 玻璃模糊效果** turns the blur off, on this device only (`control/look.ts`). It is also off when the system asks for less transparency.
+- **The control page** has glass panels on plain #25342A, orange for the main buttons and mint for what is chosen or on the LED. All of it is in `app/src/theme.css`, which the LED page does not load: the LED looks exactly as before.
 - **现场:** larger lyric cards that say 正在投放 and 下一页, the song's buttons beside its name, and the shortcuts in one row.
 - **画面:** the fields are two by two, and 歌词字号 is a slider (still applied with 应用到 LED).
 - The status above the preview is in Chinese (主背景, 歌词 …). The dot in the top bar is mint when 云端已同步, otherwise orange.
