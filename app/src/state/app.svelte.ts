@@ -23,6 +23,11 @@ export const app = $state({
   message: '', // the toast at the bottom
   search: '', // the song list's search box
   scenes: [] as string[], // background names: the 10 built-in ones, then the ones users added
+  userSc: [] as { id: string; name: string; dark: boolean }[], // the backgrounds users added
+  pair: [] as number[], // 二选一: the two songs last shown
+  filter: -1, // 曲库: the category shown, -1 = all
+  editing: null as string | null, // permanent id of the song open in the editor (null = a new song)
+  trash: null as { error?: number; songs?: any[]; images?: any[] } | null, // 最近删除, null until it has been read
 })
 
 export const TABS = ['现场', '互动', '曲库', '画面', '设置']

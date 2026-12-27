@@ -4,12 +4,12 @@
 // functions and variables; Phase 3 replaces it with Svelte components, one area at a time.
 import './styles.css'
 import legacyUrl from './legacy/app.js?url'
-import { BASE_SONG, SONG_FIELDS } from './shared/fields'
+import { BASE_SONG, CATS, SONG_FIELDS } from './shared/fields'
 import { songHash } from './shared/songHash'
 import { splitPages } from './shared/lyrics'
 import { renderSlide } from './shared/slide'
 import { esc, num } from './shared/format'
-import { drawFrame, finishAll, fit, rules, effects, roles, presets } from './shared/frame'
+import { drawFrame, finishAll, rules } from './shared/frame'
 import { startSync } from './sync/start'
 import { mount } from 'svelte'
 import { app, bridge, plain, toast, pages } from './state/app.svelte'
@@ -17,7 +17,9 @@ import TopBar from './ui/TopBar.svelte'
 import Toast from './ui/Toast.svelte'
 import Songs from './ui/Songs.svelte'
 import Stage from './ui/Stage.svelte'
-import { liveTab } from './ui/body'
+import { showTab } from './ui/body'
+import { edit, saveSong, cancelEdit } from './ui/editor'
+import { config } from './ui/fxpanel'
 
 // Resolves when the first sync has finished or failed (or after 30 s at most). The big downloads, all the backgrounds
 // for the preview and for offline use, wait for it, so on a slow connection they don't hold up the song library.
@@ -34,7 +36,8 @@ Object.assign(window, {
   SONG_FIELDS,
   songHash,
   app, // the store, also for the browser tests
-  Sunset: { BASE_SONG, splitPages, pages, renderSlide, esc, num, plain, toast, liveTab, startSync: startSyncFirst, synced, drawFrame, finishAll, fit, rules, effects, roles, presets },
+  edit, saveSong, cancelEdit, config,
+  Sunset: { BASE_SONG, CATS, splitPages, pages, renderSlide, esc, num, plain, toast, showTab, startSync: startSyncFirst, synced, drawFrame, finishAll, rules },
 })
 
 // The parts already in Svelte. They follow the store, so they are correct before and after the page script starts.

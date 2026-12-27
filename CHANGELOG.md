@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-27 — Phase 3, steps 3.5 and 3.6: the other tabs, the song editor, 转场 and backup in Svelte
+
+Everything on screen is now Svelte. An old and a new version were driven through the same 30 steps side by side: the screens look the same and the song library ends up the same.
+- **互动, 曲库, 画面 and 设置** are components (`app/src/ui/InteractTab`, `LibraryTab`, `ScreenTab`, `SettingsTab`), and so are **最近删除** (`Trash`), the **song editor** (`Editor`) and the **转场 panel** (`FxPanel`).
+- **Fixed: the category filter in 曲库** did nothing (choosing a category caused an error). It now shows only that category.
+- **转场:** the highlighted preset updates as soon as a time or direction is changed, instead of at the next effect change.
+- **导入 JSON** checks the file in its own module (`app/src/shared/backup.ts`) with its own tests.
+- The old page script (`legacy/app.js`) has only the actions, keyboard shortcuts and sync messages left; step 3.7 moves those.
+- **Tests:** 28 new unit and component tests, and a browser test for the filter, the editor, 转场 and the JSON backup.
+
 ## 2026-12-27 — Background number only; tests no longer touch staging's songs
 
 - **LED 当前画面:** the button between ‹ and › shows only the background's number (03), without its name. The names are still in 画面.

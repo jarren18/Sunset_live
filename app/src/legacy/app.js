@@ -1,10 +1,10 @@
 // The control page, moved unchanged from Sunset-Live-v4.html. It is a classic script on purpose: its functions and
 // script-level variables are globals that the inline onclick handlers rely on. Shared logic comes from window.Sunset
 // (app/src/main.ts); Phase 3 replaces this file with Svelte components.
-// db, tab, view, live, idx, prep, loaded, scenes, storage, cloudText, led, message and search live in the shared store (app/src/state/app.svelte.ts);
+// db, tab, view, live, idx, prep, loaded, scenes, userSc, pair, filter, editing, trash, storage, cloudText, led, message and search live in the shared store (app/src/state/app.svelte.ts);
 // here they are window accessors with the same names. They hold proxies: use plain() before sending them anywhere.
-// The top bar, the toast, the song list, the LED preview's buttons and the 现场 tab are Svelte (app/src/ui/) and follow
-// the store by themselves. The preview frame itself (#screen) is still drawn here, by paint().
+// Everything on screen is Svelte (app/src/ui/) and follows the store by itself; edit, saveSong, cancelEdit and config
+// (the song editor and the 转场 panel) come from there too. This script has the actions, the shortcuts and the sync messages. The preview frame itself (#screen) is still drawn here, by paint().
 const bundle=JSON.parse(document.getElementById('pack').textContent)
 let keyStore='sunset.share.'+bundle.id
 // Cloud sync: songs are saved to the shared database, with a copy on this device for offline use.
@@ -32,13 +32,13 @@ if(!was)state()}
 setInterval(()=>{if(ledSeen&&!ledOn()){ledSeen=0;state()}},1000)
 
 
-const $=id=>document.getElementById(id),{esc,num,plain}=Sunset,cats=['轻松一下','一起嗨','有点心动','有点 Emo','给我力量','青春与回忆'],modes=['自由点歌','心情点歌','二选一','命运抽歌','猜歌挑战','歌词接龙']
+const $=id=>document.getElementById(id),{esc,num,plain}=Sunset,cats=Sunset.CATS,modes=['自由点歌','心情点歌','二选一','命运抽歌','猜歌挑战','歌词接龙']
 const titles='找自己|稻香|微笑|夏天的风|陪我看日出|普通朋友|阿呆|恋爱ing|平行的冒险|创作很爽|阳光宅男|当你|简单爱|几分之几|小幸运|蒲公英的约定|不就是哭吗|如果可以|花海|与法同行|奔跑的稻草人|倔强|逆光|星辰大海|Kampung Girl 普通人|恒星不忘|知足|当下的星空|生命中的朋友|干杯|如果我们不曾相遇|人醒着不过一万多天'.split('|')
 const base=Sunset.BASE_SONG
 const builtin=['河畔落日','雨林萤火','橙浪夏日','雨夜霓虹','水墨远山','风筝花田','流光舞台','像素营火','海岸列车','极光星湖'],B=builtin.length
 // Backgrounds users add (shared through the cloud) come after the built-in ten. A scene's CSS class is tied to the image, not its position.
 scenes=[...builtin]
-let userSc=[],userUrl=new Map,cssDirty=false
+let userUrl=new Map,cssDirty=false
 function scClass(t){if(t<B)return 'sc'+t;let u=userSc[t-B];return u?'su'+u.id.slice(0,16):'sc0'}
 function darkScene(t){return t<B?[1,3,6,7,9].includes(t):!!userSc[t-B]?.dark}
 function pin(){db.img=db.theme>=B?userSc[db.theme-B]?.id||null:null}
@@ -46,8 +46,7 @@ function setUserScenes(list){
 let id=db.theme>=B?db.img||userSc[db.theme-B]?.id:null
 userSc=list;scenes=[...builtin,...list.map(x=>x.name)]
 if(id){let i=list.findIndex(x=>x.id===id),t=i<0?0:B+i;if(t!==db.theme){db.theme=t;pin();save()}}
-else if(db.theme>=scenes.length){db.theme=0;save()}
-if(tab===3){let g=document.querySelector('.gallery');if(g)g.outerHTML=gallery()}}
+else if(db.theme>=scenes.length){db.theme=0;save()}}
 function gotImage(m){if(userUrl.has(m.id))return;let url=URL.createObjectURL(m.blob);userUrl.set(m.id,url);new Image().src=url;sceneCssSoon()}
 // Style changes wait until no transition is running, like other remote changes. Rules for deleted images stay, so a picture on the LED never blanks.
 function sceneCssSoon(){if(cssDirty)return;cssDirty=true;still(()=>{cssDirty=false;let css='';for(let [id,url] of userUrl)css+='.su'+id.slice(0,16)+'{background-image:url('+url+')}\n'
@@ -60,8 +59,7 @@ if(!syncW)return toast('需要连接云端才能添加背景图')
 for(let f of files){if(f.size>40e6){toast('《'+f.name+'》太大');continue}syncW.postMessage({t:'addImage',file:f,name:f.name})}
 if(files.length)toast('正在压缩并上传背景图…')}
 function removeImage(id){if(syncW&&confirm('删除这张背景图？所有设备都会删除，30 天内可在「最近删除的背景」恢复。'))syncW.postMessage({t:'delImage',id})}
-function gallery(){return '<div class="gallery">'+scenes.map((t,i)=>{let u=userSc[i-B];return btn('<i class="'+scClass(i)+'"></i>'+num(i+1)+'　'+esc(t)+(u?'<span class="x" title="删除这张背景图" onclick="event.stopPropagation();removeImage(\''+u.id+'\')">✕</span>':''),'scene('+i+')',i===db.theme?'active':'')}).join('')+btn('<i class="add">＋</i>添加背景图',"$('imgfile').click()")+'<input id="imgfile" hidden type="file" accept="image/*" multiple onchange="addImages(this)"></div>'}
-function scene(i){let n=scenes.length;db.theme=(i%n+n)%n;pin();commit();paint();if(tab===3){document.querySelectorAll('.gallery button').forEach((b,j)=>b.classList.toggle('active',j===db.theme))}}
+function scene(i){let n=scenes.length;db.theme=(i%n+n)%n;pin();commit();paint()}
 function cycle(){db.cycle=!db.cycle;commit()}
 const initial32=()=>({version:1,seq:33,played:[],theme:0,cycle:false,ratio:2,size:10,motion:true,name:'三圣佛堂 · 第20届青少年欢喜成长营',songs:titles.map((name,i)=>({...base,id:i+1,name,cat:[7,11,16,19,25,32].findIndex(v=>i<v)}))})
 function addDior(d){
@@ -71,8 +69,8 @@ extra.forEach((name,i)=>{if(!d.songs.some(s=>norm(s.name)===norm(name)))d.songs.
 return d}
 const initial=()=>addDior(initial32())
 db=initial()
-let prev=null,rolling,filter=-1,pair=[],pageNo=0,category=-1,storeDB,dirty=false
-const song=id=>db.songs.find(s=>s.id===+id),btn=(label,fn,cl='')=>'<button class="'+cl+'" onclick="'+fn+'">'+label+'</button>',opt=(arr,val)=>arr.map((a,i)=>'<option value="'+i+'" '+(i==val?'selected':'')+'>'+esc(a)+'</option>').join(''),ids=()=>db.songs.filter(s=>s.on)
+let prev=null,rolling,pageNo=0,category=-1,storeDB
+const song=id=>db.songs.find(s=>s.id===+id),ids=()=>db.songs.filter(s=>s.on)
 function toast(t){Sunset.toast(t)}
 function save(){
 if(!loaded)return
@@ -107,14 +105,9 @@ if(m.t==='apply')applyRemote(m)
 if(m.t==='images')setUserScenes(m.list)
 if(m.t==='image')gotImage(m)
 if(m.t==='imageError')toast('《'+m.name+'》'+(m.why||'无法添加'))
-if(m.t==='trash')showTrash(m)
+if(m.t==='trash')trash=m
 if(m.t==='restored'){toast(m.error||'已恢复，所有设备会同步更新');if(!m.error)setTimeout(loadTrash,1200)}}
-function loadTrash(){if(!syncW)return showTrash({error:1});syncW.postMessage({t:'trash'})}
-const when=t=>new Date(t).toLocaleDateString()
-function showTrash(m){
-let box=$('trashsongs'),pics=$('trashpics'),none='<p class="muted">没有最近删除的内容。</p>',off='<p class="muted">需要联网才能查看最近删除。</p>'
-if(box)box.innerHTML=m.error?off:m.songs.map(s=>'<div class="row"><span class="grow">'+num(s.no)+'　'+esc(s.name)+'<br><small>删除于 '+when(s.deleted_at)+(pages(s).length?' · '+pages(s).length+' 页歌词':'')+'</small></span>'+btn('恢复',"restoreSong('"+s.uid+"')")+'</div>').join('')||none
-if(pics)pics.innerHTML=m.error?off:m.images.map(i=>'<div class="row"><span class="grow">'+esc(i.name)+'<br><small>删除于 '+when(i.deleted_at)+'</small></span>'+btn('恢复',"restoreImage('"+i.id+"')")+'</div>').join('')||none}
+function loadTrash(){if(!syncW){trash={error:1};return};syncW.postMessage({t:'trash'})}
 function restoreSong(uid){syncW?.postMessage({t:'restoreSong',uid})}
 function restoreImage(id){syncW?.postMessage({t:'restoreImage',id})}
 function pushLocal(){if(!syncW)return;clearTimeout(pushT);pushT=setTimeout(()=>syncW.postMessage({t:'local',local:{name:db.name,songs:plain(db.songs)}}),300)}
@@ -151,31 +144,8 @@ function commit(){stamp();db.time=Date.now();save();pushLocal()}
 const pages=Sunset.pages
 function slide(v){return Sunset.renderSlide(v,{eventName:db.name,size:db.size,dark:darkScene(db.theme)})}
 // Drawing and transitions are shared with the LED page (app/src/shared/frame.ts).
-const {effects,roles,presets,fit}=Sunset
 function rules(){return Sunset.rules(db.fx)}
-let draftFx,trial=0
-function config(){
-let d=$('fxpanel');draftFx=rules()
-d.innerHTML='<div class="row"><h2 class="grow">转场</h2><button onclick="fxpanel.close()">关闭</button></div><div class="row">'+Object.keys(presets).map((n,i)=>btn(n,'preset('+i+')')).join('')+'</div><div class="fxcols"><div id="fxrows"></div><div><div class="frame" id="tryframe"></div><p class="muted" id="trymsg">点任一行的 ▶ 预览，不影响现场。</p><label><input id="fxenabled" type="checkbox" '+(db.motion?'checked':'')+'> 启用转场</label><p>毫秒 · 数值越小越快</p><small>推移翻页会按前后方向反转。F8 立即黑屏。</small></div></div><hr><div class="row">'+btn('恢复默认','preset(0)')+'<span class="grow"></span>'+btn('取消','fxpanel.close()')+btn('应用并保存','useFx()','hot')+'</div>'
-d.showModal();rows();previewFx(0)}
-function preset(i){draftFx=Object.values(presets)[i].map(x=>[...x,0]);$('fxenabled').checked=true;rows();previewFx(0)}
-function rows(){
-$('fxrows').innerHTML=draftFx.map(([e,m,d],i)=>'<div class="fxrow"><b>'+roles[i]+'</b><select aria-label="效果" onchange="draftFx['+i+'][0]=+this.value;if(!draftFx['+i+'][1])draftFx['+i+'][1]=300;rows();previewFx('+i+')">'+opt(effects,e)+'</select><select aria-label="方向" '+([3,4].includes(e)?'':'disabled')+' onchange="draftFx['+i+'][2]=+this.value;previewFx('+i+')">'+opt(['向左','向右','向上','向下'],d)+'</select><input aria-label="毫秒" type="number" min="0" max="2000" step="10" '+(e?'':'disabled')+' value="'+(e?m:0)+'" onchange="this.value=draftFx['+i+'][1]=Math.max(0,Math.min(2000,+this.value))">'+btn('▶','previewFx('+i+')')+'</div>').join('')
-let n=Object.keys(presets).find(n=>presets[n].every(([e,m],i)=>draftFx[i][0]===e&&draftFx[i][1]===m&&!draftFx[i][2]))
-$('fxpanel').querySelectorAll('[onclick^="preset"]').forEach(b=>b.classList.toggle('active',b.textContent===n))}
-function useFx(){db.fx=draftFx;db.motion=$('fxenabled').checked;commit();$('fxpanel').close();toast('转场已保存')}
 function offFx(){db.motion=!db.motion;commit();if(!db.motion){{Sunset.finishAll($('screen'));ledPost({t:'finish'})}}}
-function previewFx(i){
-let t=++trial,el=$('tryframe'),song={name:'夕阳清唱'},a={type:'home'},b={type:'title',s:{name:'夏天的风'}}
-if(i===0){a={type:'lyrics',text:'试投歌词　第一句'};b={type:'lyrics',text:'试投歌词　下一句'}}
-if(i===2)b=a
-if(i===3||i===4){b={type:'menu',title:'自由点歌　2 / 4',items:db.songs.slice(8,16)};if(i===4)a={...b,title:'自由点歌　1 / 4',items:db.songs.slice(0,8)}}
-if(i===5)b={...b,type:'reveal'}
-if(i===6)b={type:'end'}
-el.style.aspectRatio=['16/9','2/1','7/4'][db.ratio];el.replaceChildren()
-drawFrame(el,slide(a),a,db.theme,[0,0,0])
-$('trymsg').textContent='后台预览 · '+roles[i]+' · '+effects[draftFx[i][0]]
-setTimeout(()=>{if(t===trial&&$('fxpanel').open)drawFrame(el,slide(b),b,i===2?(db.theme+1)%scenes.length:db.theme,$('fxenabled').checked?draftFx[i]:[0,0,0])},290)}
 function drawFrame(el,html,v=view,theme=db.theme,custom=null){Sunset.drawFrame(el,html,v,{cls:scClass(theme),ratio:db.ratio,motion:db.motion,rules:rules(),custom,warm:el&&el.id!=='tryframe'?scenes.map((_,i)=>scClass(i)):null,warmAfter:Sunset.synced})}
 
 
@@ -203,7 +173,7 @@ function go(){let s=song(prep);if(!s?.on)return
 if(db.cycle&&live&&live.id!==s.id){db.theme=(db.theme+1)%scenes.length;pin()}
 project({type:'title',s:{...s}});live={...s};idx=-1;if(!db.played.includes(prep))db.played.push(prep);commit();tab=0;render()}
 function lyric(i){let pg=pages(live);if(!pg[i])return toast(pg.length?'已到首尾':'请先选歌并补充歌词')
-project({type:'lyrics',text:pg[i].text,s:live});idx=i;if(tab!==0){tab=0;render()}else Sunset.liveTab(true);follow(i)}
+project({type:'lyrics',text:pg[i].text,s:live});idx=i;if(tab!==0){tab=0;render()}else body();follow(i)}
 // Keeps the current lyric card and the next one in view, scrolling the tab content smoothly only when they get near its edge.
 function follow(i){let c=document.querySelectorAll('.tile'),a=c[i];if(!a)return;let n=c[i+1]||a,box=$('body')
 if(box.scrollHeight<=box.clientHeight){a.scrollIntoView({block:'nearest'});return} // phones: the page scrolls, not the tab content
@@ -213,15 +183,8 @@ if(d)box.scrollBy({top:d,behavior:matchMedia('(prefers-reduced-motion: reduce)')
 function jump(x){let p=pages(live),i=p.findIndex(a=>typeof x==='number'?a.part===x:x.test(a.label));if(i<0)return toast('没有对应段落');lyric(i)}
 function render(){body();state()}
 function demo(){let s={...base,id:0,name:'歌词试投',lyrics:'[Verse]\n夕阳落在窗边\n我们轻轻唱一遍\n[Chorus]\n今天和你一起唱过的这一首歌\n明天还记得吗'};project({type:'title',s});live=s;idx=-1;lyric(0)}
-function body(){
-if(tab===0)return Sunset.liveTab(true) // 现场 is Svelte (app/src/ui/LiveTab.svelte)
-Sunset.liveTab(false)
-let html=''
-if(tab===1)html=interaction()
-if(tab===2)html='<article><div class="row"><h2 class="grow">曲库 · '+db.songs.length+' 首</h2>'+btn('＋ 新增','edit()','hot')+'<select onchange="filter=+this.value;body()"><option value="-1">全部分类</option>'+opt(cats,filter)+'</select></div><p class="muted">已有歌词 '+db.songs.filter(s=>pages(s).length).length+' 首　·　禁用后不参与本场选歌</p>'+db.songs.filter(s=>filter<0||filter===s.cat).map(s=>'<hr><div class="row"><span class="grow">'+num(s.id)+'　'+esc(s.name)+'<br><small>'+cats[s.cat]+' · '+(pages(s).length?pages(s).length+' 页':'歌词待补')+(s.ask?' · 点歌':'')+(s.draw?' · 抽歌':'')+'</small></span>'+btn(s.on?'已启用':'已禁用','switchOn('+s.id+')',s.on?'active':'')+btn('编辑','edit('+s.id+')')+btn('复制','edit('+s.id+',true)')+btn('删除','del('+s.id+')','red')+'</div>').join('')+'<hr><details ontoggle="if(this.open)loadTrash()"><summary>最近删除 · 30 天内可恢复</summary><div id="trashsongs"><p class="muted">读取中…</p></div></details></article>'
-if(tab===3)html='<article class="stack"><h2>LED 画面</h2><small>方括号 [ ] 切换背景。逐首轮换只在不同歌曲按 GO 时换景，翻词不会换景。</small><label>活动名称<input id="event" value="'+esc(db.name)+'"></label><label>画幅<select id="ratio">'+opt(['16:9','2:1','7:4'],db.ratio)+'</select></label><b>背景 · 点击即切换</b>'+gallery()+'<details ontoggle="if(this.open)loadTrash()"><summary>最近删除的背景 · 30 天内可恢复</summary><div id="trashpics"><p class="muted">读取中…</p></div></details><label>歌词字号 · 3–22（屏宽 %，长句自动缩小）<input type="number" id="size" min="3" max="22" step="0.5" value="'+db.size+'"></label><button onclick="config()">转场设置</button>'+btn('应用到 LED','applyStyle()','hot')+btn('试投歌词','demo()')+'</article>'
-if(tab===4)html='<article><h2>场次与备份</h2><p>已唱 '+db.played.length+' 首。新场次只清除演唱记录及当前画面，保留曲库与启用状态。</p><div class="row">'+btn('开始新场次','reset()')+btn('导出 JSON','backup()','hot')+btn('导入 JSON',"$('file').click()")+'<input id="file" hidden type="file" accept=".json" onchange="restore(this)"></div><p class="muted">曲库自动保存到云端，所有设备共用同一份；这台设备也留有一份，断网时照常使用，联网后自动补传。需要另存时可导出 JSON。</p></article><article><h3>开场前检查</h3><ol><li>用 Chrome 或 Edge 打开 '+esc(location.origin)+'。这台电脑打开过一次后，断网也能打开。显示器设为扩展桌面。</li><li>确认顶部显示「云端已同步」。显示「离线」时照常演出，联网后自动补传。</li><li>打开 LED，将弹窗拖至大屏，双击全屏。控制台留在电脑上。</li><li>检查画幅、字号与最后一排视距。曲库中禁用今天无法演唱的歌。</li><li>带唱员确认歌名后才按 GO。演唱中可选下一首，或回到互动台。</li><li>控制台需保持焦点。Cmd / Ctrl + F 搜索，编辑时 Cmd / Ctrl + S 保存。</li></ol><p>互动台快捷键　S 歌单　M 心情　V 投票　R 抽歌　G 猜歌　空格停止抽歌</p></article>'
-$('body').innerHTML=html}
+// The tabs are Svelte (app/src/ui/body.ts); this draws the open one, afresh except for 现场.
+function body(){Sunset.showTab(tab)}
 function toggle(){if(!live)return;if(view.type==='lyrics')send('blank');else lyric(Math.max(0,idx))}
 function applyStyle(){Object.assign(db,{name:$('event').value,ratio:+$('ratio').value,size:Math.max(3,Math.min(22,+$('size').value||10))});pin();commit();paint()}
 function requests(){return ids().filter(s=>s.ask)}
@@ -231,8 +194,8 @@ function mood(){tiles(cats,'现在是什么心情？','选一个心情，告诉�
 function catalog(c=-1,k=0){
 let a=requests().filter(s=>c<0||s.cat===c);if(!a.length)return toast('本分类没有开放歌曲')
 category=c;let n=Math.ceil(a.length/8);pageNo=(k+n)%n;project({type:'menu',title:(cats[c]||'自由点歌')+'　'+(pageNo+1)+' / '+n,items:a.slice(pageNo*8,pageNo*8+8),foot:'举手告诉带唱员歌名或编号'});body()}
+function turn(d){catalog(category,pageNo+d)}
 function random(a){return a[Math.floor(Math.random()*a.length)]}
-function options(a,val){return a.map(s=>'<option value="'+s.id+'" '+(s.id===val?'selected':'')+'>'+num(s.id)+' '+esc(s.name)+'</option>').join('')}
 function vote(mix=false){
 let a=requests();if(a.length<2)return toast('至少开放两首点歌')
 if(mix){let x=random(a.filter(s=>s.draw));let y=random(a.filter(s=>s.draw&&s!==x));if(!x||!y)return toast('至少两首可随机点歌');pair=[x.id,y.id]}else pair=[+$('A').value,+$('B').value]
@@ -248,32 +211,11 @@ function tick(){let s=random(a);spinningID=s.id;view.foot=s.name;paint()}
 tick();rolling=setInterval(tick,125)}
 function stop(){if(!rolling)return;clearInterval(rolling);rolling=null;if(!song(spinningID)?.on)return send('home');pick(spinningID);reveal()}
 function game(i){project({type:'game',title:modes[i],foot:i===4?'听前奏，猜歌名':'下一句，换你唱！'})}
-function interaction(){let a=requests();return '<article><div class="row"><h2 class="grow">带唱互动台</h2>'+btn('展示玩法大厅','menu()','hot')+'</div><small>由带唱员邀请营员回应。以下展示按钮直接切换大屏，揭晓后仍须按 GO。</small><hr><div class="row">'+btn('自由点歌 S','catalog()')+btn('上一页','catalog(category,pageNo-1)')+btn('下一页','catalog(category,pageNo+1)')+btn('心情首页 M','mood()')+'</div><div class="grid">'+cats.map((x,i)=>btn(x,'catalog('+i+')')).join('')+'</div><small>点上方分类展示歌单。听到营员选择后，在左侧预备并揭晓。</small></article><article><h3>二选一 · 举手表决</h3><div class="duo"><select id="A">'+options(a,pair[0])+'</select><select id="B">'+options(a,pair[1]||a[1]?.id)+'</select></div><p class="row">'+btn('展示指定组合','vote()')+btn('随机组合 V','vote(true)')+btn('A 胜出','winner(0)','active')+btn('B 胜出','winner(1)','active')+'</p></article><article><h3>命运抽歌</h3><div class="row"><select id="drawcat"><option value="-1">全部分类</option>'+opt(cats,-1)+'</select>'+btn('滚动 R','spin()')+btn('喊停 Space','stop()','hot')+'</div><small>优先抽取未唱过的歌曲。全唱过后允许重复。</small><hr><div class="row">'+btn('猜歌挑战 G','game(4)')+btn('揭晓预备歌曲','reveal()')+btn('歌词接龙','game(5)')+btn('恢复当前歌词','lyric(Math.max(0,idx))')+'</div></article>'}
 function refresh(){if(rolling)send('home');if(!song(prep)?.on)prep=ids()[0]?.id;pair=[];commit();render()}
 function switchOn(id){song(id).on=!song(id).on;refresh()}
 function del(id){if(confirm('删除《'+song(id).name+'》和歌词？30 天内可在曲库「最近删除」恢复。')){db.songs=db.songs.filter(s=>s.id!==id);db.played=db.played.filter(x=>x!==id);refresh()}}
-let editing,source
-function edit(id,copy=false){
-let s={...base,cat:0,name:'',...song(id)};editing=copy?null:s.uid;source=s;if(copy)s.name+='（副本）'
-let field=(k,t)=>'<label>'+t+'<input id="e'+k+'" value="'+esc(s[k])+'"></label>',check=(k,t)=>'<label><input type="checkbox" id="e'+k+'" '+(s[k]?'checked':'')+'> '+t+'</label>'
-$('editor').innerHTML='<form id="form"><div class="row"><h2 class="grow">'+(editing?'编辑 '+num(s.id):'新增歌曲')+'</h2>'+btn('取消','cancelEdit();return false')+'<button class="hot">保存歌曲</button></div><div class="grid">'+field('name','歌名 *')+'<label>分类<select id="ecat">'+opt(cats,s.cat)+'</select></label>'+field('artist','歌手')+field('key','Live Key')+field('bpm','BPM')+field('lead','主唱')+field('note','后台备注')+'</div><div class="row">'+check('on','启用')+check('ask','开放点歌')+check('draw','允许随机')+'</div><hr><div class="duo"><div><div class="row"><b>歌词</b><select id="elines">'+[2,3,4].map(n=>'<option '+(s.lines===n?'selected':'')+'>'+n+'</option>').join('')+'</select> 行 / 页 '+check('manual','只按空行分')+'</div><textarea id="elyrics" rows="12" placeholder="[Verse 1]&#10;第一行&#10;第二行&#10;&#10;[Chorus]&#10;副歌第一行">'+esc(s.lyrics)+'</textarea><small>空行强制分页。用 [Verse]、[Chorus]、【副歌】 标段，标记不会投影。手动模式可增删空行拆分或合并页面。</small></div><div><b id="npg"></b><div id="pages"></div></div></div><p class="warn" id="error"></p><button class="hot">保存歌曲</button></form>'
-dirty=false;$('editor').showModal();$('form').oninput=()=>{dirty=true;preview()};$('form').onsubmit=e=>{e.preventDefault();saveSong()};preview();if(!id)$('ename').focus()}
-function draft(){let s={...source};for(let k of ['name','artist','lead','key','bpm','lyrics','note'])s[k]=$('e'+k).value.trim();for(let k of ['on','ask','draw','manual'])s[k]=$('e'+k).checked;s.cat=+$('ecat').value;s.lines=+$('elines').value;return s}
-function preview(){let a=pages(draft());$('npg').textContent='分页预览 · '+a.length+' 页';$('pages').innerHTML=a.map((p,i)=>'<p class="panel" style="white-space:pre-wrap;overflow-wrap:anywhere"><small>'+num(i+1)+' '+esc(p.label)+'</small>\n'+esc(p.text)+'</p>').join('')}
-function cancelEdit(){if(!dirty||confirm('放弃未保存的修改？'))$('editor').close()}
-$('editor').oncancel=e=>{e.preventDefault();cancelEdit()}
-function saveSong(){let s=draft();if(!s.name)return $('error').textContent='请填写歌名'
-let t=editing&&db.songs.find(x=>x.uid===editing)
-if(t)Object.assign(t,s,{id:t.id,uid:t.uid}),s=t;else{s.id=db.seq++;s.uid=newUid();db.songs.push(s);if(editing)toast('原歌曲已被其他设备删除，已另存为新歌')}
-if(s.on)prep=s.id;search='';$('editor').close();dirty=false;refresh();toast('已保存 · 按 GO 载入最新版本')}
-function backup(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));a.download='SST-Sunset-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6000)}
 function resetAll(){live=null;idx=-1;prep=ids()[0]?.id;tab=0;filter=-1;search='';send('home');prev=null;refresh()}
 function reset(){if(confirm('开始新场次并清空已唱记录？')){db.played=[];resetAll()}}
-async function restore(input){try{let data=JSON.parse(await input.files[0].text()),seen=new Set
-if(data.version!==1||!Array.isArray(data.songs)||!Array.isArray(data.played)||typeof data.name!=='string'||!scenes.includes(scenes[data.theme])||!Number.isInteger(data.theme)||![0,1,2].includes(data.ratio)||typeof data.size!=='number'||data.size<3||data.size>22)throw Error()
-for(let s of data.songs){if(!Number.isSafeInteger(s.id)||s.id<=0||seen.has(s.id)||!Number.isInteger(s.cat)||!cats[s.cat]||typeof s.name!=='string'||!s.name.trim()||![2,3,4].includes(s.lines)||Object.keys(base).some(k=>typeof s[k]!==typeof base[k]))throw Error();seen.add(s.id)}
-if(!Number.isSafeInteger(data.seq)||data.seq<=Math.max(0,...seen)||data.played.some(x=>!seen.has(x)))throw Error()
-if(confirm('用备份中的 '+seen.size+' 首歌替换当前曲库和场次？请先导出原曲库。')){if(data.cycle===undefined){data.ratio=2;data.theme=0;data.cycle=false}if(data.songs.length===32&&confirm("导入后补上这六首大颖歌曲？同名歌曲会保留原资料。"))addDior(data);db=data;resetAll();toast('导入完成')}}catch{alert('无法读取，请使用本系统导出的完整 JSON。')}input.value=''}
 document.addEventListener('keydown',e=>{
 if(e.key==='F8'&&loaded){e.preventDefault();send('black');return}if(!loaded||$('fxpanel').open||e.isComposing||e.repeat)return;let k=e.key.toLowerCase()
 if($('editor').open){if((e.ctrlKey||e.metaKey)&&k==='s'){e.preventDefault();saveSong()}return}

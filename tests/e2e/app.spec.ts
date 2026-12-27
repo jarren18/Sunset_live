@@ -40,7 +40,7 @@ test('a remote edit made while the editor is open is applied after 取消', asyn
 // A race no user can make on demand: another device renumbers the song while it is open in the editor.
 test('saving in the editor after the song was renumbered saves the right song', async ({ page }) => {
   await openApp(page)
-  const r = await run(page, `(()=>{const a=song(5),uid=a.uid,other=song(6).name;edit(5);$('elyrics').value='编辑中';move(a,6);saveSong()
+  const r = await run(page, `(()=>{const a=song(5),uid=a.uid,other=song(6).name;edit(5);$('elyrics').value='编辑中';$('elyrics').dispatchEvent(new Event('input',{bubbles:true}));move(a,6);saveSong()
     return {no:app.db.songs.find(s=>s.uid===uid).id,lyrics:app.db.songs.find(s=>s.uid===uid).lyrics,otherOk:app.db.songs.find(s=>s.name===other).lyrics!=='编辑中',unique:new Set(app.db.songs.map(s=>s.uid)).size===app.db.songs.length}})()`)
   expect(r).toEqual({ no: 6, lyrics: '编辑中', otherOk: true, unique: true })
 })
@@ -387,4 +387,41 @@ test('LED preview buttons: backgrounds, 逐首轮换, 主背景, 纯背景, 黑�
 
   await which.click()
   await expect(page.locator('#nav .active')).toHaveText('画面')
+})
+
+test('曲库 filter, a song added in the editor, 转场 and a JSON backup work through the page', async ({ page }) => {
+  page.on('dialog', d => d.accept())
+  const errors = await openApp(page)
+  await tab(page, '曲库')
+  const all = await page.locator('#body article > .row .grow small').count()
+  await page.locator('#body select').selectOption({ label: '有点 Emo' })
+  const some = await run(page, 'app.db.songs.filter(s=>s.cat===3).length')
+  await expect(page.locator('#body article > .row .grow small')).toHaveCount(some)
+  expect(some).toBeLessThan(all)
+
+  const name = '新歌 ' + Date.now()
+  await page.getByRole('button', { name: '＋ 新增' }).click()
+  await expect(page.locator('#ename')).toBeFocused()
+  await page.locator('#ename').fill(name)
+  await page.locator('#elyrics').fill('[Verse]\n一\n二\n三')
+  await expect(page.locator('#npg')).toHaveText('分页预览 · 2 页')
+  await page.keyboard.press('Control+s')
+  await expect(page.locator('#editor')).toBeHidden()
+  await expect(page.locator('#ready h3')).toContainText(name)
+
+  await page.getByRole('button', { name: '转场', exact: true }).click()
+  await page.getByRole('button', { name: 'Minimal' }).click()
+  await expect(page.locator('#tryframe .stage .slide').first()).toBeAttached()
+  await page.getByRole('button', { name: '应用并保存' }).click()
+  await expect(page.locator('#fxpanel')).toBeHidden()
+  expect(await run(page, 'plain(app.db.fx)[1]')).toEqual([1, 200, 0])
+
+  await tab(page, '设置')
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '导出 JSON' }).click()])
+  const path = await file.path()
+  await run(page, 'app.db.size=7')
+  await page.locator('#file').setInputFiles(path)
+  await expect(page.locator('#toast')).toHaveText('导入完成')
+  expect(await run(page, `[app.tab,app.db.size!==7,app.db.songs.some(s=>s.name===${JSON.stringify(name)})]`)).toEqual([0, true, true])
+  expect(errors).toEqual([])
 })
