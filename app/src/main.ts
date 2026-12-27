@@ -18,6 +18,7 @@ import TopBar from './ui/TopBar.svelte'
 import Toast from './ui/Toast.svelte'
 import Songs from './ui/Songs.svelte'
 import Stage from './ui/Stage.svelte'
+import Bar from './ui/Bar.svelte'
 import Body from './ui/Body.svelte'
 
 app.db = pack().data
@@ -28,6 +29,7 @@ mount(TopBar, { target: document.querySelector('header')! })
 mount(Toast, { target: document.getElementById('toast')! })
 mount(Songs, { target: document.querySelector('aside')! })
 mount(Stage, { target: document.querySelector('main')!, anchor: document.querySelector('aside')! })
+mount(Bar, { target: document.getElementById('right')!, anchor: document.getElementById('body')! })
 mount(Body, { target: document.getElementById('body')! })
 
 async function start() {

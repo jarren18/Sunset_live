@@ -31,7 +31,7 @@ describe('现场 tab', () => {
   it('before the first GO: how to start, and how many songs still need lyrics', () => {
     expect(q('h2').textContent).toBe('先预备，再上屏')
     expect(q('p.muted').textContent).toBe('1 首歌曲还没有歌词。点击「编辑」粘贴歌词，或在曲库新增自己的歌。')
-    expect(names()).toEqual(['结束画面', '试投歌词', '编辑预备歌曲', '打开互动台'])
+    expect(names()).toEqual(['试投歌词', '编辑预备歌曲', '打开互动台'])
     app.db.songs[0].lyrics = '有了'; flushSync()
     expect(q('p.muted').textContent).toBe('全部 2 首歌曲都已有歌词。')
   })
@@ -39,7 +39,7 @@ describe('现场 tab', () => {
   it('after GO: the song, its buttons and one card per lyric page, text exactly as typed', () => {
     app.live = { ...live }; app.view = { type: 'title' }; flushSync()
     expect([q('h2').textContent, q('p.muted').textContent]).toEqual(['夏天的风', '某歌手 · G'])
-    expect(names().slice(0, 5)).toEqual(['结束画面', '歌名 T', '隐藏 / 恢复 L', '← 上页', '下一页 →'])
+    expect(names().slice(0, 4)).toEqual(['歌名 T', '隐藏 / 恢复 L', '← 上页', '下一页 →'])
     expect(q('#cursorPage').textContent).toBe('0 / 3')
     const pg = pages(app.live)
     expect([...box.querySelectorAll('.tile')].map(t => t.textContent)).toEqual(pg.map((p, i) => '0' + (i + 1) + '　' + p.label + p.text))
@@ -58,7 +58,7 @@ describe('现场 tab', () => {
   it('buttons call the page', () => {
     app.live = { ...live }; app.idx = 1; flushSync()
     for (const b of box.querySelectorAll('button')) (b as HTMLElement).click()
-    expect(calls).toEqual([['send', 'end'], ['send', 'title'], ['toggle'], ['lyric', 0], ['lyric', 2], ['lyric', 0], ['lyric', 1], ['lyric', 2]])
+    expect(calls).toEqual([['send', 'title'], ['toggle'], ['lyric', 0], ['lyric', 2], ['lyric', 0], ['lyric', 1], ['lyric', 2]])
   })
 
   it('a song without lyrics asks for them', () => {

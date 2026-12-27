@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-27 — The background and screen buttons moved to the right
+
+- **One bar above the tab content:** ‹ 06 ›, 手动换景, 主背景 H, 纯背景, 撤回, 黑屏 and 结束画面 are in one row at the top of the right side, on every tab. It stays in place while the lyrics scroll.
+- **结束画面** moved from 现场 into this bar, so it can be used from every tab.
+- **The song list is longer:** it starts right under the LED preview.
+- **On phones** the bar stays between the preview and the songs.
+
 ## 2026-12-27 — The main background's texts can be edited
 
 - **画面 → 主背景大字:** the big text on the main background, 夕阳清唱 by default. Emptying the field brings the default back.

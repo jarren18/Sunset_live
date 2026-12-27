@@ -236,6 +236,20 @@ test('layout: LED preview fixed top-left with the songs scrolling under it, tabs
   expect(b.stage.width / (b.stage.width + b.body.width)).toBeCloseTo(0.3, 1)
   expect(b.side.bottom).toBeLessThanOrEqual(900)
   expect([b.hscroll, b.pageScroll]).toEqual([false, false])
+  // The bar is on the right on every tab, one row, level with the preview, 结束画面 at its right end; the songs start
+  // right under the preview.
+  const bar = () => page.evaluate(() => {
+    const r = document.getElementById('bar')!.getBoundingClientRect(), k = [...document.querySelectorAll('#bar button')].map(x => x.getBoundingClientRect())
+    return { x: r.x, y: r.y, bottom: r.bottom, rows: new Set(k.map(x => Math.round(x.y))).size, gap: Math.round(r.right - k.at(-1)!.right) }
+  })
+  for (const t of ['现场', '互动', '曲库', '画面', '设置']) {
+    await tab(page, t)
+    const k = await bar()
+    expect(k, t).toMatchObject({ x: b.body.x, y: b.stage.y, rows: 1, gap: 17 })
+    expect(k.bottom).toBeLessThan((await box()).body.y)
+  }
+  await tab(page, '现场')
+  expect(b.side.y - (await page.locator('#screen').evaluate(e => e.getBoundingClientRect().bottom))).toBeLessThan(45)
   // Scrolling the song list or the tab content leaves the preview where it is.
   // An earlier test may have switched songs off (shared data): list them all on this device, without saving.
   await run(page, 'app.db.songs.forEach(s=>s.on=true)')
@@ -248,13 +262,14 @@ test('layout: LED preview fixed top-left with the songs scrolling under it, tabs
   await page.mouse.move(b.body.x + 300, b.body.y + 200)
   await page.mouse.wheel(0, 800)
   await page.waitForTimeout(300)
-  const after = await page.evaluate(() => ({ stage: document.getElementById('stagebox')!.getBoundingClientRect().y, side: document.querySelector('aside')!.scrollTop, body: document.getElementById('body')!.scrollTop }))
-  expect(after.stage).toBe(b.stage.y)
+  const after = await page.evaluate(() => ({ stage: document.getElementById('stagebox')!.getBoundingClientRect().y, side: document.querySelector('aside')!.scrollTop, body: document.getElementById('body')!.scrollTop, bar: document.getElementById('bar')!.getBoundingClientRect().y }))
+  expect([after.stage, after.bar]).toEqual([b.stage.y, b.stage.y])
   expect(after.side).toBeGreaterThan(0)
   expect(after.body).toBeGreaterThan(0)
   await page.setViewportSize({ width: 390, height: 844 })
   b = await box()
-  expect([b.stage.y < b.side.y, b.side.y < b.body.y, b.hscroll]).toEqual([true, true, false])
+  const k = (await bar()).y
+  expect([b.stage.y < k, k < b.side.y, b.side.y < b.body.y, b.hscroll]).toEqual([true, true, true, false])
 })
 
 test('LED page: draws what the control page sends, keeps its frame through reloads, and reports its heartbeat', async ({ page, context }) => {
@@ -348,13 +363,12 @@ test('the tab icon is served for the control page and the LED page, also offline
   await expect.poll(() => page.evaluate(async () => !!(await caches.match('/favicon.svg'))), { timeout: 15000 }).toBe(true)
 })
 
-test('LED preview buttons: backgrounds, 逐首轮换, 主背景, 纯背景, 黑屏 and 撤回 reach the LED', async ({ page }) => {
+test('the bar above the tab content: backgrounds, 逐首轮换, 主背景, 纯背景, 黑屏, 结束画面 and 撤回 reach the LED', async ({ page }) => {
   await openApp(page)
   const led = await openLED(page)
   await expect(page.locator('#link')).toContainText('LED 已连接', { timeout: 5000 })
   const onLED = () => led.evaluate(() => { const f = (window as any).ledFrame(); return f && f.v.type + ' ' + f.o.cls })
-  const stage = page.locator('#stagebox')
-  const btn = (name: string) => stage.getByRole('button', { name, exact: true })
+  const btn = (name: string) => page.locator('#bar').getByRole('button', { name, exact: true })
   const which = page.locator('#which')
   const theme = () => run(page, 'app.db.theme')
 
@@ -377,6 +391,8 @@ test('LED preview buttons: backgrounds, 逐首轮换, 主背景, 纯背景, 黑�
   await expect.poll(onLED).toBe('blank sc' + t0)
   await btn('撤回').click()
   await expect.poll(onLED).toBe('black sc' + t0)
+  await btn('结束画面').click()
+  await expect.poll(onLED).toBe('end sc' + t0)
 
   const cycle = page.locator('#cycle'), was = await cycle.textContent()
   await cycle.click()
