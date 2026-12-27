@@ -267,11 +267,13 @@ test('layout: LED preview fixed top-left with the songs scrolling under it, tabs
     const e = document.getElementById(id)!, r = e.getBoundingClientRect(), in_ = document.elementsFromPoint(r.x + 60, r.bottom - 6).some(x => id === 'bar' ? x.closest('#body') : x.closest('#pool'))
     return [getComputedStyle(e).backdropFilter.startsWith('blur'), in_]
   }))).toEqual([[true, true], [true, true]])
-  expect(await page.locator('#ready button.hot').evaluate(e => e.getBoundingClientRect().y > document.querySelector('aside')!.getBoundingClientRect().y)).toBe(true)
+  expect(await page.locator('#search').evaluate(e => e.getBoundingClientRect().y > document.querySelector('aside')!.getBoundingClientRect().y)).toBe(true)
   const after = await page.evaluate(() => ({ stage: document.getElementById('stagebox')!.getBoundingClientRect().y, side: document.querySelector('aside')!.scrollTop, body: document.getElementById('body')!.scrollTop, bar: document.getElementById('bar')!.getBoundingClientRect().y }))
   expect([after.stage, after.bar]).toEqual([b.stage.y, b.stage.y])
   expect(after.side).toBeGreaterThan(0)
   expect(after.body).toBeGreaterThan(0)
+  // Both lists are layers of their own; without that, scrolling them under the glass slows the LED down.
+  expect(await page.evaluate(() => ['#body', 'aside'].map(q => getComputedStyle(document.querySelector(q)!).willChange))).toEqual(['transform', 'transform'])
   // When the bar needs two rows, the content starts lower.
   await page.setViewportSize({ width: 920, height: 800 })
   await page.locator('#body').evaluate(e => { e.scrollTop = 0 })

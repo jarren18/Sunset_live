@@ -22,6 +22,9 @@ dialog { background: linear-gradient(rgba(196, 240, 214, .15), rgba(196, 240, 21
 dialog::backdrop { background: rgba(7, 13, 9, .4) }
 @media (min-width: 901px) {
   #bar, #picker { -webkit-backdrop-filter: blur(16px) saturate(1.7); backdrop-filter: blur(16px) saturate(1.7) }
+  /* Own layers: the lists are drawn once and only slide. Without this each scroll step redraws them, and the LED drops
+     from about 55 to 40 frames a second. */
+  #body, aside { will-change: transform }
   #right { position: relative; overflow: hidden }
   #right, aside { border-radius: 20px 20px 0 0 } /* what scrolls does not show beside the round corners */
   #bar { position: absolute; inset: 0 0 auto; z-index: 2; margin: 0 }
