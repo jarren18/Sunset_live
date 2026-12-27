@@ -437,3 +437,25 @@ test('曲库 filter, a song added in the editor, 转场 and a JSON backup work t
   expect(await run(page, `[app.tab,app.db.size!==7,app.db.songs.some(s=>s.name===${JSON.stringify(name)})]`)).toEqual([0, true, true])
   expect(errors).toEqual([])
 })
+
+test('a song clicked in the list starts with Enter, the same as GO', async ({ page }) => {
+  await openApp(page)
+  await prepare(page, 2)
+  expect(await run(page, 'app.view.type')).toBe('home') // choosing a song leaves the LED alone
+  const song = (no: number) => page.locator('#pool button').filter({ has: page.locator('b', { hasText: new RegExp('^0' + no + '$') }) })
+  const now = () => run(page, '[app.view.type,app.live?.id,app.idx,app.tab,app.db.played.includes(app.live?.id)]')
+  await tab(page, '曲库')
+  await song(2).click()
+  await page.keyboard.press('Enter')
+  expect(await now()).toEqual(['title', 2, -1, 0, true])
+  await page.keyboard.press('Space')
+  await page.keyboard.press('Enter') // during the song: nothing restarts
+  expect(await now()).toEqual(['lyrics', 2, 0, 0, true])
+  // Another song, moved to with the keyboard: the first Enter chooses it, the second starts it.
+  await run(page, 'app.db.songs.find(s=>s.id===3).on=true')
+  await song(3).focus()
+  await page.keyboard.press('Enter')
+  expect([await run(page, 'app.prep'), await run(page, 'app.live.id')]).toEqual([3, 2])
+  await page.keyboard.press('Enter')
+  expect(await now()).toEqual(['title', 3, -1, 0, true])
+})

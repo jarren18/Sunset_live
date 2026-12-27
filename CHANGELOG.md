@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-27 — Enter starts the chosen song
+
+- **Click a song in the list, then press Enter:** the same as GO　开始演唱. Pressing Enter again during the song does nothing until a song is clicked again, so it cannot restart by accident.
+
 ## 2026-12-27 — Phase 3, step 3.7: the old page script is gone
 
 Nothing changes on screen. This ends Phase 3: the control page is now Svelte components on one shared store, in typed modules.

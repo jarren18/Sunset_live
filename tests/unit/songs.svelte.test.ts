@@ -59,6 +59,15 @@ describe('song list', () => {
     expect(calls).toEqual([['pick', 1], ['go'], ['reveal'], ['edit', 2], ['edit']])
   })
 
+  it('Enter on the ready song is GO, once; on another song it does not start anything', () => {
+    const [first, ready] = aside.querySelectorAll('#pool button') as any as HTMLElement[]
+    const enter = (b: HTMLElement, more = {}) => { const e = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...more }); b.dispatchEvent(e); return e.defaultPrevented }
+    expect([enter(first), calls]).toEqual([false, []]) // left to the browser: Enter clicks the button, which chooses the song
+    ready.focus()
+    expect([enter(ready, { repeat: true }), calls]).toEqual([true, []])
+    expect([enter(ready), calls, document.activeElement === ready]).toEqual([true, [['go']], false])
+  })
+
   it('changes from another device show by themselves', () => {
     const s = app.db.songs
     s[0].name = '找自己（新版）'; s[0].lyrics = '一\n二\n\n三'
