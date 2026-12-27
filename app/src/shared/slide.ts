@@ -11,10 +11,13 @@ export interface View {
 }
 
 export interface SlideOptions {
-  eventName: string // 活动名称, shown on the home screen
+  title?: string // the big text of the home screen (主背景); empty = DEFAULT_TITLE
+  eventName: string // 活动名称, the small text under it
   size: number // lyric size, % of screen width
   dark: boolean // the background is dark: lyrics get a lighter shade
 }
+
+export const DEFAULT_TITLE = '夕阳清唱'
 
 // The HTML for one LED frame: a shade layer over the background, then the content. Used by the preview and the LED.
 export function renderSlide(v: View, o: SlideOptions): string {
@@ -22,7 +25,7 @@ export function renderSlide(v: View, o: SlideOptions): string {
   let html = '', shade = 'linear-gradient(90deg,#0c102bd6, #16162f90 55%,transparent 80%)'
   const hero = (name: string, extra = '', cl = '') =>
     '<div class="hero ' + cl + '"><div class="line"></div><h1 class="fit">' + esc(name) + '</h1>' + (extra ? '<div class="meta fit">' + esc(extra) + '</div>' : '') + '</div>'
-  if (t === 'home') html = hero('夕阳清唱', o.eventName, 'home')
+  if (t === 'home') html = hero(o.title || DEFAULT_TITLE, o.eventName, 'home')
   if (t === 'end') html = hero('谢谢你一起唱')
   if (t === 'title' || t === 'reveal') html = hero(s!.name, s!.artist)
   if (t === 'lyrics') {

@@ -7,11 +7,11 @@ import { startSync, type SyncHandle } from '../sync/start'
 import { settle } from './firstSync'
 import { move, newUid, nextNo, pack, readSync, save, saveSync, song, songsOn, stamp } from './library'
 import { setUserScenes } from './scenes'
-import { gotImage, still } from './screen'
+import { gotImage, paint, still } from './screen'
 
 let sync: SyncHandle | null = null
 export let cloud: { lib: string; key: string } | null = null
-const local = () => ({ name: app.db.name, songs: plain(app.db.songs) })
+const local = () => ({ name: app.db.name, title: app.db.title ?? '', songs: plain(app.db.songs) })
 export const syncing = () => !!sync
 export const tell = (m: Record<string, unknown>) => sync?.postMessage(m)
 
@@ -67,15 +67,17 @@ export function loadTrash() { if (sync) tell({ t: 'trash' }); else app.trash = {
 export const restoreSong = (uid: string) => tell({ t: 'restoreSong', uid })
 export const restoreImage = (id: string) => tell({ t: 'restoreImage', id })
 
-// Changes from other devices wait until no transition or song spin is running, then apply in idle time; the LED is
-// never repainted. Remote edits to the song open in the editor wait in `held` and apply when the editor closes.
+// Changes from other devices wait until no transition or song spin is running, then apply in idle time. The LED
+// is not repainted, except for new texts while the main background is on it. Remote edits to the song open in the editor wait in `held` and apply when the editor closes.
 // If the song was saved in the meantime, the server reports a conflict and both versions are kept.
 let held: any[] = []
 function applyRemote(m: { ops: any[]; seq?: number; late?: boolean }) {
   still(() => {
     const { db } = app, ok: string[] = [], copies: string[] = []
+    let texts = false
     for (const o of m.ops) {
-      if (o.name !== undefined) { if (db.name === o.expect) db.name = o.name; continue }
+      const text = o.name !== undefined ? 'name' : o.title !== undefined ? 'title' : null
+      if (text) { if ((db[text] ?? '') === o.expect) { db[text] = o[text]; texts = true } continue }
       const s = db.songs.find((x: any) => x.uid === o.uid)
       if (o.renumber) { if (s) move(s, o.renumber); ok.push(o.uid); continue }
       if ((s ? songHash(s) : null) !== o.expect) continue
@@ -105,6 +107,7 @@ function applyRemote(m: { ops: any[]; seq?: number; late?: boolean }) {
     save()
     if (!song(app.prep)?.on) app.prep = songsOn()[0]?.id
     if (app.tab === 2 || app.tab === 1 && !document.activeElement?.matches('select')) redraw()
+    if (texts && app.view.type === 'home') paint()
     if (copies.length) toast('同步冲突，已另存《' + copies.join('》《') + '》')
     tell({ t: 'applied', ok, local: local(), rows: m.late ? m.ops.filter(o => o.row && ok.includes(o.uid)).map(o => o.row) : undefined })
   })

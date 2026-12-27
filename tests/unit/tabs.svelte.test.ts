@@ -9,7 +9,7 @@ const { calls, stub } = vi.hoisted(() => {
   return { calls, stub: (...names: string[]) => Object.fromEntries(names.map(n => [n, (...a: unknown[]) => { calls.push([n, ...a]) }])) }
 })
 vi.mock('../../app/src/control/games', () => stub('menu', 'mood', 'catalog', 'turn', 'vote', 'winner', 'spin', 'stop', 'game'))
-vi.mock('../../app/src/control/show', () => stub('lyric', 'reveal', 'send', 'toggle', 'demo', 'scene', 'removeImage', 'addImages', 'applyStyle'))
+vi.mock('../../app/src/control/show', () => stub('lyric', 'reveal', 'send', 'toggle', 'demo', 'scene', 'removeImage', 'addImages', 'applyStyle', 'setText'))
 vi.mock('../../app/src/control/songs', () => stub('switchOn', 'del', 'reset', 'resetAll'))
 vi.mock('../../app/src/control/cloud', () => stub('loadTrash', 'restoreSong', 'restoreImage'))
 vi.mock('../../app/src/control/library', () => stub('addDior'))
@@ -81,6 +81,30 @@ describe('画面', () => {
     expect(g.map(b => [b.textContent, b.querySelector('i')!.className, b.className])).toEqual([['01　河畔落日', 'sc0', ''], ['02　雨林萤火', 'sc1', 'active'], ['03　海报✕', 'su' + 'ab'.repeat(8), ''], ['＋添加背景图', 'add', '']])
     g[0].click(); (g[2].querySelector('.x') as HTMLElement).click()
     expect(calls).toEqual([['scene', 0], ['removeImage', 'ab'.repeat(32)]]) // ✕ does not also switch to the picture
+  })
+  it('the two texts are saved 1 s after typing stops, at once with Enter or on leaving, and never while composing', () => {
+    vi.useFakeTimers()
+    open(3)
+    const t = q('#hometitle'), n = q('#event'), type = (el: any, v: string, isComposing = false) => { el.value = v; el.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing })) }
+    expect([t.value, n.value]).toEqual(['夕阳清唱', '营会'])
+    type(t, '星'); vi.advanceTimersByTime(900); type(t, '星空'); vi.advanceTimersByTime(900)
+    expect(calls).toEqual([])
+    vi.advanceTimersByTime(100); expect(calls).toEqual([['setText', 'title', '星空']])
+    calls.length = 0
+    type(n, 'yinghui', true); vi.advanceTimersByTime(5000); expect(calls).toEqual([])
+    n.value = '营会二'; n.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })); vi.advanceTimersByTime(1000)
+    type(n, '营会三'); n.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    type(t, '晚会'); redraw() // leaving the tab before the second is over
+    vi.advanceTimersByTime(5000)
+    expect(calls).toEqual([['setText', 'name', '营会二'], ['setText', 'name', '营会三'], ['setText', 'title', '晚会']])
+    vi.useRealTimers()
+  })
+  it('a text changed on another device shows in the field, unless it is being typed in', () => {
+    open(3)
+    const t = q('#hometitle')
+    app.db.title = '别处改的'; flushSync(); expect(t.value).toBe('别处改的')
+    t.focus(); t.value = '正在输入'; app.db.title = '又改了'; flushSync(); expect(t.value).toBe('正在输入')
+    t.blur(); expect(t.value).toBe('又改了')
   })
   it('fields not applied yet survive a change of background or pictures', () => {
     open(3)

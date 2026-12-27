@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-27 — The main background's texts can be edited
+
+- **画面 → 主背景大字:** the big text on the main background, 夕阳清唱 by default. Emptying the field brings the default back.
+- **Both texts (主背景大字, and 主背景小字 · 活动名称) apply by themselves** one second after typing stops, or at once with Enter. They no longer need 应用到 LED, which now sets only the shape and the lyric size. Nothing is sent while a Chinese input method is still composing.
+- **They show on every device's LED** in about two seconds if the main background is on it. During a song nothing changes; the new text shows at the next 主背景.
+- **Database:** a new column, `libraries.title` (`migrations/0004_title.sql`), applied by the deploy. Devices still on the old version keep working and don't clear the title.
+- **导入 JSON:** a file from before this change keeps the current title.
+- **Fixed:** an edit made here in the moment changes from another device were being applied could wait for the next check instead of being sent at once.
+
 ## 2026-12-27 — Enter starts the chosen song
 
 - **Click a song in the list, then press Enter:** the same as GO　开始演唱. Pressing Enter again during the song does nothing until a song is clicked again, so it cannot restart by accident.

@@ -10,7 +10,7 @@ type Page = ReturnType<typeof splitPages>[number]
 export type View = { type: string; [k: string]: any }
 
 export const app = $state({
-  db: {} as Record<string, any>, // the library: songs, played, theme, ratio, size, motion, fx, name …
+  db: {} as Record<string, any>, // the library: songs, played, theme, ratio, size, motion, fx, title and name (the texts of 主背景) …
   tab: 0, // 现场 互动 曲库 画面 设置
   view: { type: 'home' } as View, // what is on the LED now
   live: null as Record<string, any> | null, // the song on the LED (a copy taken at GO)

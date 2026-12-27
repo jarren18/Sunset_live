@@ -59,6 +59,18 @@ test('create, update, conflict, delete, renumber, reject, auth', async () => {
   expect((await post('/api/sync', { lib: 'nope', cursor: '0:' }, key)).status).toBe(401)
 })
 
+test('the texts of the main background: each is changed on its own, and too long ones are ignored', async () => {
+  const c = await library('营会')
+  expect(c.lib).toMatchObject({ name: '营会', title: '' })
+  const send = async (body: object) => (await post('/api/sync', { lib: c.id, cursor: '0:', ...body }, c.key)).body.lib
+  const a = await send({ title: '星空音乐会' })
+  expect(a).toMatchObject({ name: '营会', title: '星空音乐会', clock: c.lib.clock + 1 })
+  expect(await send({ name: '第21届' }), 'a device with the old version sends no title').toMatchObject({ name: '第21届', title: '星空音乐会' })
+  expect((await send({ title: '星空音乐会' })).clock, 'nothing changed: nothing written').toBe(a.clock + 1)
+  expect(await send({ title: 'x'.repeat(201) })).toMatchObject({ title: '星空音乐会' })
+  expect(await send({ title: '' }), 'back to the default').toMatchObject({ title: '' })
+})
+
 test('pull paginates and a bulk delete takes a snapshot', async () => {
   const songs = Array.from({ length: 100 }, (_, i) => song(`bulk-${String(i).padStart(4, '0')}`, i + 1, '歌' + i))
   const c = await library('bulk', songs)

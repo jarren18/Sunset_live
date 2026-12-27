@@ -58,13 +58,13 @@ const FIELDS = ['name', 'cat', 'artist', 'key', 'bpm', 'lead', 'note', 'lyrics',
 
 // Mirrors applyRemote() in the page, minus the DOM.
 function device(name: string, songs: any[], cloud: any = null, fileSongs: any[] = [], deps: EngineDeps = liveDeps) {
-  const d = { name, db: { name: '营会', seq: Math.max(1, ...songs.map(s => s.id + 1)), songs: structuredClone(songs) }, status: '', cloud, copies: [], sync: null, images: [], blobs: new Map, imageErrors: [] }
+  const d = { name, db: { name: '营会', title: '', seq: Math.max(1, ...songs.map(s => s.id + 1)), songs: structuredClone(songs) }, status: '', cloud, copies: [], sync: null, images: [], blobs: new Map, imageErrors: [] }
   const nextNo = () => Math.max(d.db.seq, ...d.db.songs.map(x => x.id + 1))
   const move = (s, no) => { if (s.id === no) return; const c = d.db.songs.find(x => x !== s && x.id === no); if (c) move(c, nextNo()); s.id = no; d.db.seq = Math.max(d.db.seq, no + 1) }
   const eng = { postMessage: m => setTimeout(() => onmsg(m)) }
   syncEngine(eng, deps)
   const send = m => setTimeout(() => eng.onmessage({ data: structuredClone(m) }))
-  const local = () => ({ name: d.db.name, songs: d.db.songs })
+  const local = () => ({ name: d.db.name, title: d.db.title, songs: d.db.songs })
   function onmsg(m) {
     if (m.t === 'status') d.status = m.s
     if (m.t === 'cloud') d.cloud = m.cloud
@@ -76,6 +76,7 @@ function device(name: string, songs: any[], cloud: any = null, fileSongs: any[] 
     const ok = []
     for (const o of m.ops) {
       if (o.name !== undefined) { if (d.db.name === o.expect) d.db.name = o.name; continue }
+      if (o.title !== undefined) { if (d.db.title === o.expect) d.db.title = o.title; continue }
       const s = d.db.songs.find(x => x.uid === o.uid)
       if (o.renumber) { if (s) move(s, o.renumber); ok.push(o.uid); continue }
       if ((s ? songHash(s) : null) !== o.expect) continue
@@ -148,6 +149,18 @@ test('two devices: share by file, edit lyrics, conflicts keep both, delete vs ed
   await settle([A, B]); await settle([A, B])
   assert.deepEqual(view(B), view(A))
   assert.ok(A.db.songs.some(s => s.name === '歌3' && s.lyrics === '保留我'))
+
+  // The texts of the main background: A changes the big one while B changes the small one, and both reach both.
+  A.edit(db => { db.title = '星空音乐会' })
+  B.edit(db => { db.name = '第21届' })
+  await settle([A, B])
+  for (const d of [A, B]) assert.deepEqual([d.db.title, d.db.name], ['星空音乐会', '第21届'])
+  // A device that last synced with a version from before the title existed takes it, instead of clearing it.
+  const { title: _, ...sync } = structuredClone(B.sync) as any
+  const O = device('O', B.db.songs, B.cloud)
+  O.db.name = '第21届'; O.sync = sync; O.start()
+  await settle([A, O])
+  assert.deepEqual([O.db.title, A.db.title], ['星空音乐会', '星空音乐会'])
 })
 
 test('devices opening the site fresh all join the one shared library without duplicates', async () => {
