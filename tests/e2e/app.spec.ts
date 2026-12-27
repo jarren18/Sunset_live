@@ -409,6 +409,18 @@ test('曲库 filter, a song added in the editor, 转场 and a JSON backup work t
   await expect(page.locator('#editor')).toBeHidden()
   await expect(page.locator('#ready h3')).toContainText(name)
 
+  // Enter in a text field saves (it used to press 取消); in the lyrics it is a new line.
+  await page.locator('#body select').selectOption({ label: '全部分类' })
+  const no = await run(page, 'app.prep')
+  await editSong(page, no)
+  await page.locator('#elyrics').press('Enter')
+  await expect(page.locator('#editor')).toBeVisible()
+  await page.locator('#eartist').fill('回车歌手')
+  await page.locator('#eartist').press('Enter')
+  await expect(page.locator('#editor')).toBeHidden()
+  await expect(page.locator('#toast')).toContainText('已保存')
+  expect(await run(page, `app.db.songs.find(s=>s.id===${no}).artist`)).toBe('回车歌手')
+
   await page.getByRole('button', { name: '转场', exact: true }).click()
   await page.getByRole('button', { name: 'Minimal' }).click()
   await expect(page.locator('#tryframe .stage .slide').first()).toBeAttached()

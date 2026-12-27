@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-27 — Enter saves in the song editor
+
+- **Enter in a text field of the song editor saves the song.** It used to act as 取消, because 取消 was the form's first button. In the lyrics box, Enter still starts a new line; Esc and 取消 still cancel.
+
 ## 2026-12-27 — Phase 3, steps 3.5 and 3.6: the other tabs, the song editor, 转场 and backup in Svelte
 
 Everything on screen is now Svelte. An old and a new version were driven through the same 30 steps side by side: the screens look the same and the song library ends up the same.
