@@ -202,9 +202,9 @@ test('the lyric grid follows the current page: it and the next card stay in view
   const n = await longestSong(page)
   expect(n).toBeGreaterThan(20)
   const inView = (i: number) => page.evaluate(i => {
-    const r = document.getElementById('body')!.getBoundingClientRect(), c = document.querySelectorAll('.tile')
+    const r = document.getElementById('body')!.getBoundingClientRect(), c = document.querySelectorAll('.tile'), bar = document.getElementById('bar')!.getBoundingClientRect()
     const a = c[i].getBoundingClientRect(), b = (c[i + 1] || c[i]).getBoundingClientRect()
-    return a.top >= r.top && b.bottom <= r.bottom
+    return a.top >= bar.bottom && b.bottom <= r.bottom
   }, i)
   const scrollTop = () => page.evaluate(() => document.getElementById('body')!.scrollTop)
   // Space from the song title goes to page 1, then on; ← goes back.
@@ -236,6 +236,20 @@ test('layout: LED preview fixed top-left with the songs scrolling under it, tabs
   expect(b.stage.width / (b.stage.width + b.body.width)).toBeCloseTo(0.3, 1)
   expect(b.side.bottom).toBeLessThanOrEqual(900)
   expect([b.hscroll, b.pageScroll]).toEqual([false, false])
+  // The bar is on the right on every tab, one row, level with the preview, 结束画面 at its right end; the songs start
+  // right under the preview.
+  const bar = () => page.evaluate(() => {
+    const r = document.getElementById('bar')!.getBoundingClientRect(), k = [...document.querySelectorAll('#bar button')].map(x => x.getBoundingClientRect())
+    return { x: r.x, y: r.y, bottom: r.bottom, rows: new Set(k.map(x => Math.round(x.y))).size, gap: Math.round(r.right - k.at(-1)!.right) }
+  })
+  for (const t of ['现场', '互动', '曲库', '画面', '设置']) {
+    await tab(page, t)
+    const k = await bar()
+    expect(k, t).toMatchObject({ x: b.body.x, y: b.stage.y, rows: 1, gap: 17 })
+    expect(await page.locator('#body article').first().evaluate(e => e.getBoundingClientRect().y) - k.bottom).toBeCloseTo(16, 0)
+  }
+  await tab(page, '现场')
+  expect(b.side.y - (await page.locator('#screen').evaluate(e => e.getBoundingClientRect().bottom))).toBeLessThan(45)
   // Scrolling the song list or the tab content leaves the preview where it is.
   // An earlier test may have switched songs off (shared data): list them all on this device, without saving.
   await run(page, 'app.db.songs.forEach(s=>s.on=true)')
@@ -248,13 +262,26 @@ test('layout: LED preview fixed top-left with the songs scrolling under it, tabs
   await page.mouse.move(b.body.x + 300, b.body.y + 200)
   await page.mouse.wheel(0, 800)
   await page.waitForTimeout(300)
-  const after = await page.evaluate(() => ({ stage: document.getElementById('stagebox')!.getBoundingClientRect().y, side: document.querySelector('aside')!.scrollTop, body: document.getElementById('body')!.scrollTop }))
-  expect(after.stage).toBe(b.stage.y)
+  // Real glass: the content is now behind the bar and the songs behind 预备歌曲, both of which blur it and stay in place.
+  expect(await page.evaluate(() => ['bar', 'picker'].map(id => {
+    const e = document.getElementById(id)!, r = e.getBoundingClientRect(), in_ = document.elementsFromPoint(r.x + 60, r.bottom - 6).some(x => id === 'bar' ? x.closest('#body') : x.closest('#pool'))
+    return [getComputedStyle(e).backdropFilter.startsWith('blur'), in_]
+  }))).toEqual([[true, true], [true, true]])
+  expect(await page.locator('#search').evaluate(e => e.getBoundingClientRect().y > document.querySelector('aside')!.getBoundingClientRect().y)).toBe(true)
+  const after = await page.evaluate(() => ({ stage: document.getElementById('stagebox')!.getBoundingClientRect().y, side: document.querySelector('aside')!.scrollTop, body: document.getElementById('body')!.scrollTop, bar: document.getElementById('bar')!.getBoundingClientRect().y }))
+  expect([after.stage, after.bar]).toEqual([b.stage.y, b.stage.y])
   expect(after.side).toBeGreaterThan(0)
   expect(after.body).toBeGreaterThan(0)
+  // Both lists are layers of their own; without that, scrolling them under the glass slows the LED down.
+  expect(await page.evaluate(() => ['#body', 'aside'].map(q => getComputedStyle(document.querySelector(q)!).willChange))).toEqual(['transform', 'transform'])
+  // When the bar needs two rows, the content starts lower.
+  await page.setViewportSize({ width: 920, height: 800 })
+  await page.locator('#body').evaluate(e => { e.scrollTop = 0 })
+  await expect.poll(async () => Math.round(await page.locator('#body article').first().evaluate(e => e.getBoundingClientRect().y) - (await bar()).bottom)).toBe(16)
   await page.setViewportSize({ width: 390, height: 844 })
   b = await box()
-  expect([b.stage.y < b.side.y, b.side.y < b.body.y, b.hscroll]).toEqual([true, true, false])
+  const k = (await bar()).y
+  expect([b.stage.y < k, k < b.side.y, b.side.y < b.body.y, b.hscroll]).toEqual([true, true, true, false])
 })
 
 test('LED page: draws what the control page sends, keeps its frame through reloads, and reports its heartbeat', async ({ page, context }) => {
@@ -269,6 +296,9 @@ test('LED page: draws what the control page sends, keeps its frame through reloa
   await expect.poll(ledText).toBe(page3)
 
   // The LED runs on its own thread: a control page busy for 700 ms does not make it skip frames.
+  // Measured once the LED has all its backgrounds: a window that has just opened may pause while it loads them.
+  await expect.poll(() => led.evaluate(() => new Set(performance.getEntriesByType('resource').map(e => e.name).filter(n => /\/sc\d+-/.test(n))).size), { timeout: 30000 }).toBe(10)
+  await led.waitForTimeout(500)
   await led.evaluate(() => { const w = window as any; w.gaps = []; let t = performance.now(); const f = (n: number) => { w.gaps.push(n - t); t = n; requestAnimationFrame(f) }; requestAnimationFrame(f) })
   await led.waitForTimeout(300)
   await page.evaluate(() => { const end = performance.now() + 700; while (performance.now() < end) {} })
@@ -348,13 +378,12 @@ test('the tab icon is served for the control page and the LED page, also offline
   await expect.poll(() => page.evaluate(async () => !!(await caches.match('/favicon.svg'))), { timeout: 15000 }).toBe(true)
 })
 
-test('LED preview buttons: backgrounds, 逐首轮换, 主背景, 纯背景, 黑屏 and 撤回 reach the LED', async ({ page }) => {
+test('the bar above the tab content: backgrounds, 逐首轮换, 主背景, 纯背景, 黑屏, 结束画面 and 撤回 reach the LED', async ({ page }) => {
   await openApp(page)
   const led = await openLED(page)
   await expect(page.locator('#link')).toContainText('LED 已连接', { timeout: 5000 })
   const onLED = () => led.evaluate(() => { const f = (window as any).ledFrame(); return f && f.v.type + ' ' + f.o.cls })
-  const stage = page.locator('#stagebox')
-  const btn = (name: string) => stage.getByRole('button', { name, exact: true })
+  const btn = (name: string) => page.locator('#bar').getByRole('button', { name, exact: true })
   const which = page.locator('#which')
   const theme = () => run(page, 'app.db.theme')
 
@@ -365,18 +394,20 @@ test('LED preview buttons: backgrounds, 逐首轮换, 主背景, 纯背景, 黑�
   await expect(which).toHaveText(String(t1 + 1).padStart(2, '0'))
   await btn('主背景 H').click()
   await expect.poll(onLED).toBe('home sc' + t1)
-  await expect(page.locator('#status')).toHaveText('HOME')
+  await expect(page.locator('#status')).toHaveText('主背景')
   await btn('‹').click()
   await expect.poll(theme).toBe(t0)
   await expect.poll(onLED).toBe('home sc' + t0)
 
   await btn('黑屏').click()
   await expect.poll(onLED).toBe('black sc' + t0)
-  await expect(page.locator('#status')).toHaveText('BLACK')
+  await expect(page.locator('#status')).toHaveText('黑屏')
   await btn('纯背景').click()
   await expect.poll(onLED).toBe('blank sc' + t0)
   await btn('撤回').click()
   await expect.poll(onLED).toBe('black sc' + t0)
+  await btn('结束画面').click()
+  await expect.poll(onLED).toBe('end sc' + t0)
 
   const cycle = page.locator('#cycle'), was = await cycle.textContent()
   await cycle.click()
@@ -458,4 +489,94 @@ test('a song clicked in the list starts with Enter, the same as GO', async ({ pa
   expect([await run(page, 'app.prep'), await run(page, 'app.live.id')]).toEqual([3, 2])
   await page.keyboard.press('Enter')
   expect(await now()).toEqual(['title', 3, -1, 0, true])
+})
+
+test('main background texts typed in 画面 reach this LED and another device\'s LED within 5 seconds', async ({ page, browser }) => {
+  const errors = await openApp(page)
+  const other = await newDevice(browser)
+  const led = await openLED(page), far = await openLED(other.page)
+  await page.waitForTimeout(1500) // live connections open
+  const shown = (p: Page) => p.evaluate(() => [...document.querySelectorAll('#out .front h1, #out .front .meta')].map(e => e.textContent))
+  const title = '星空音乐会 ' + Date.now(), name = '第21届 <营会> ' + Date.now()
+  await tab(page, '画面')
+  await tab(other.page, '画面')
+  await page.locator('#hometitle').fill(title)
+  let t0 = Date.now()
+  await expect.poll(() => shown(led).then(x => x[0]), { timeout: 5000, intervals: [50] }).toBe(title)
+  const here = Date.now() - t0
+  await expect.poll(() => shown(far).then(x => x[0]), { timeout: 5000 - here, intervals: [50] }).toBe(title)
+  console.log(`title on this LED after ${here} ms, on the other device's LED after ${Date.now() - t0} ms`)
+  await expect(other.page.locator('#hometitle')).toHaveValue(title)
+  await page.locator('#event').fill(name)
+  t0 = Date.now()
+  await expect.poll(() => shown(far), { timeout: 5000, intervals: [50] }).toEqual([title, name])
+  await expect.poll(() => shown(led)).toEqual([title, name])
+
+  // During a song the texts wait for the main background; emptying the title brings the default back.
+  await prepare(page, 2)
+  await page.getByRole('button', { name: 'GO　开始演唱' }).click()
+  await page.keyboard.press('Space')
+  const words = await led.evaluate(() => document.querySelector('#out .front')?.textContent)
+  await tab(page, '画面')
+  await page.locator('#hometitle').fill('')
+  await page.waitForTimeout(1500)
+  expect(await led.evaluate(() => document.querySelector('#out .front')?.textContent)).toBe(words)
+  await page.locator('#hometitle').blur()
+  await expect(page.locator('#hometitle')).toHaveValue('夕阳清唱')
+  await page.keyboard.press('h')
+  await expect.poll(() => shown(led)).toEqual(['夕阳清唱', name])
+  await expect.poll(() => shown(far)).toEqual(['夕阳清唱', name])
+  await expect(page.locator('#link')).toContainText('云端已同步', { timeout: 15000 })
+  await page.reload()
+  await tab(page, '画面')
+  await expect(page.locator('#event')).toHaveValue(name)
+  expect([...errors, ...other.errors]).toEqual([])
+  await other.ctx.close()
+})
+
+test('预备歌曲 is one row, with the search right under it; the search finds every song and never triggers shortcuts', async ({ page }) => {
+  const errors = await openApp(page)
+  await run(page, 'app.db.songs.forEach(s=>s.on=true)') // on this device only
+  await prepare(page, 2)
+  for (const width of [1920, 1440, 1024, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    const m = await page.evaluate(() => {
+      const box = (e: Element) => e.getBoundingClientRect(), row = document.querySelector('#ready')!, all = [...row.children].map(box)
+      return { height: box(row).height, middles: new Set(all.map(r => Math.round(r.y + r.height / 2))).size, name: all[0].width, over: all.at(-1)!.right - box(row).right, below: box(document.querySelector('#search')!).y - box(row).bottom }
+    })
+    expect(m.height, `one row at ${width}`).toBeLessThan(45)
+    expect(m.middles).toBeLessThanOrEqual(1)
+    expect(m.over).toBeLessThanOrEqual(1)
+    expect(m.name).toBeGreaterThan(100)
+    expect(m.below).toBeLessThan(12)
+    expect(await page.evaluate(() => new Set([...document.querySelectorAll('#nav button')].map(b => b.getBoundingClientRect().y)).size), `tabs in one row at ${width}`).toBe(1)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+
+  const songs: { id: number; name: string; artist: string }[] = await run(page, 'app.db.songs.map(({id,name,artist})=>({id,name,artist}))')
+  const found = () => page.locator('#pool button b').allTextContents()
+  for (const s of songs) {
+    const no = String(s.id).padStart(2, '0')
+    for (const t of [no, s.name, no + ' ' + s.name, s.name.replace(/\s/g, '') + ' ' + s.artist]) {
+      await page.locator('#search').fill(t)
+      expect(await found(), t).toContain(no)
+    }
+  }
+  const before = await run(page, 'app.view.type+app.db.theme+app.tab')
+  await page.locator('#search').fill('')
+  await page.locator('#search').pressSequentially('h t l c b 1 [ ] ')
+  expect(await run(page, 'app.view.type+app.db.theme+app.tab')).toBe(before)
+  await expect(page.locator('#pool')).toHaveText('没有可用歌曲')
+  await page.locator('#search').fill('')
+  await expect(page.locator('#pool button')).toHaveCount(songs.length)
+  expect(errors).toEqual([])
+})
+
+test('the control page is plain #25342A behind its panels, and the LED page has none of the look', async ({ page }) => {
+  const errors = await openApp(page)
+  const led = await openLED(page)
+  const look = (p: Page) => p.evaluate(() => { const b = getComputedStyle(document.body); return [b.backgroundColor, b.backgroundImage, getComputedStyle(document.body, '::before').content] })
+  expect(await look(page)).toEqual(['rgb(37, 52, 42)', 'none', 'none'])
+  expect(await look(led)).toEqual(['rgb(16, 21, 28)', 'none', 'none'])
+  expect(errors).toEqual([])
 })

@@ -88,7 +88,7 @@ async function sha256(text) {
 async function authorize(env, req, id) {
   const key = (req.headers.get('authorization') || '').replace(/^Bearer /, '')
   if (typeof id !== 'string' || !key) throw new HttpError(401, 'unauthorized')
-  const lib = await env.DB.prepare('SELECT id, key_hash, name, seq, clock FROM libraries WHERE id = ?').bind(id).first()
+  const lib = await env.DB.prepare('SELECT id, key_hash, name, title, seq, clock FROM libraries WHERE id = ?').bind(id).first()
   const given = new TextEncoder().encode(await sha256(key))
   const want = new TextEncoder().encode(lib?.key_hash || '0'.repeat(64))
   if (!crypto.subtle.timingSafeEqual(given, want) || !lib) throw new HttpError(401, 'unauthorized')
@@ -102,7 +102,7 @@ function newKey() {
 
 function seed(env, lib, key, body) {
   const songs = Array.isArray(body.songs) ? body.songs.slice(0, MAX_CHANGES) : []
-  return sync(env, lib, { cursor: '0:', changes: songs.map(s => ({ ...s, base: 0 })) }).then(result => ({ ...result, id: lib.id, key }))
+  return sync(env, lib, { cursor: '0:', title: body.title, changes: songs.map(s => ({ ...s, base: 0 })) }).then(result => ({ ...result, id: lib.id, key }))
 }
 
 async function createLibrary(env, body) {
@@ -180,13 +180,13 @@ async function sync(env, lib, body) {
     if (typeof v === 'string' || seen.has(v.uid)) rejected.push({ uid: c?.uid, reason: typeof v === 'string' ? v : 'duplicate' })
     else { valid.push(v); seen.add(v.uid) }
   }
-  const name = cleanName(body.name)
+  const name = cleanName(body.name), title = cleanName(body.title)
   let clock = null
   const applied = [], conflicts = []
 
-  if (valid.length || (name !== undefined && name !== lib.name)) {
+  if (valid.length || (name !== undefined && name !== lib.name) || (title !== undefined && title !== (lib.title ?? ''))) {
     for (let attempt = 0; ; attempt++) {
-      try { clock = await write(env, lib, valid, name, attempt === 0); break }
+      try { clock = await write(env, lib, valid, name, title, attempt === 0); break }
       catch (e) {
         // A concurrent request took a song number between our read and our write: recompute and retry.
         if (attempt < 3 && /UNIQUE/i.test(String(e?.message || e))) continue
@@ -210,7 +210,7 @@ async function sync(env, lib, body) {
   const { results: pulled } = await env.DB.prepare(
     'SELECT * FROM songs WHERE library_id = ?1 AND (clock > ?2 OR (clock = ?2 AND uid > ?3)) ORDER BY clock, uid LIMIT ?4'
   ).bind(lib.id, pc, pu, PULL_LIMIT).all()
-  const info = await env.DB.prepare('SELECT name, seq, clock, img_rev FROM libraries WHERE id = ?').bind(lib.id).first()
+  const info = await env.DB.prepare('SELECT name, title, seq, clock, img_rev FROM libraries WHERE id = ?').bind(lib.id).first()
   const last = pulled[pulled.length - 1]
   return {
     cursor: last ? `${last.clock}:${last.uid}` : `${pc}:${pu}`,
@@ -224,7 +224,7 @@ async function sync(env, lib, body) {
 // Applies validated changes in one transaction and returns this request's clock value.
 // freeDeleted: let new songs reuse numbers of songs deleted in this same request (JSON re-import keeps 编号).
 // Retries pass false, in case one of those deletes turned out to be a conflict.
-async function write(env, lib, changes, name, freeDeleted) {
+async function write(env, lib, changes, name, title, freeDeleted) {
   const db = env.DB, now = Date.now()
   const updates = changes.filter(c => c.base > 0 && !c.del)
   const deletes = changes.filter(c => c.del)
@@ -248,8 +248,8 @@ async function write(env, lib, changes, name, freeDeleted) {
   }
 
   const clockNow = '(SELECT clock FROM libraries WHERE id = ?1)'
-  const stmts = [db.prepare('UPDATE libraries SET clock = clock + 1, updated_at = ?2, name = COALESCE(?3, name) WHERE id = ?1 RETURNING clock')
-    .bind(lib.id, now, name ?? null)]
+  const stmts = [db.prepare('UPDATE libraries SET clock = clock + 1, updated_at = ?2, name = COALESCE(?3, name), title = COALESCE(?4, title) WHERE id = ?1 RETURNING clock')
+    .bind(lib.id, now, name ?? null, title ?? null)]
   if (deletes.length >= 10) {
     const obj = SONG_COLS.split(', ').map(c => `'${c}', ${c}`).join(', ')
     stmts.push(db.prepare(`INSERT INTO snapshots (library_id, clock, data, created_at)

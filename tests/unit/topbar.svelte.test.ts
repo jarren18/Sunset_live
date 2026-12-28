@@ -27,7 +27,7 @@ describe('top bar', () => {
 
   it('has the same buttons in the same order', () => {
     expect([...header.children].map(e => e.tagName + ':' + e.textContent)).toEqual([
-      'STRONG:◒ 夕阳清唱', 'EM:SUNSET LIVE', 'NAV:现场互动曲库画面设置', 'SPAN:', 'BUTTON:转场', 'BUTTON:停用动画', 'SPAN:本机已保存 · 仅预览', 'BUTTON:打开 LED ↗',
+      'STRONG:夕阳清唱', 'NAV:现场互动曲库画面设置', 'SPAN:', 'BUTTON:转场', 'BUTTON:停用动画', 'SPAN:本机已保存 · 仅预览', 'BUTTON:打开 LED ↗',
     ])
     expect(q('#nav button').className).toBe('active')
   })

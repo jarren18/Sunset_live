@@ -10,7 +10,7 @@ vi.mock('../../app/src/sync/start', () => ({
 }))
 const { load, move, newUid } = await import('../../app/src/control/library')
 const { startCloud, commit } = await import('../../app/src/control/cloud')
-const { go, lyric, project, scene, send, toggle, undo } = await import('../../app/src/control/show')
+const { go, lyric, project, scene, send, setText, toggle, undo } = await import('../../app/src/control/show')
 const { catalog, spin, stop, vote, winner } = await import('../../app/src/control/games')
 const { setUserScenes, scClass } = await import('../../app/src/control/scenes')
 const { del, resetAll } = await import('../../app/src/control/songs')
@@ -70,6 +70,15 @@ describe('on the LED', () => {
     lyric(9); expect([app.idx, app.message]).toEqual([1, '已到首尾'])
     send('black'); undo(); expect([app.view.type, app.idx]).toEqual(['lyrics', 1])
     expect(el('screen').querySelector('.front').textContent).toBe('三\n四')
+  })
+  it('the main background texts show at once on it, and never replace what else is on the LED', () => {
+    const front = () => [...el('screen').querySelectorAll('.front h1, .front .meta')].map((e: any) => e.textContent)
+    expect(front()).toEqual(['夕阳清唱', '营会'])
+    setText('title', '星空音乐会'); setText('name', '第21届'); expect(front()).toEqual(['星空音乐会', '第21届'])
+    go(); lyric(0); setText('title', '晚会'); expect(el('screen').querySelector('.front').textContent).toBe('一\n二')
+    send('home'); expect(front()).toEqual(['晚会', '第21届'])
+    setText('title', '  '); expect([app.db.title, front()[0]]).toEqual(['', '夕阳清唱'])
+    setText('title', 'x'.repeat(300)); expect(app.db.title).toHaveLength(200)
   })
   it('editing or deleting the song later does not change what is live', () => {
     vi.stubGlobal('confirm', () => true)
@@ -182,6 +191,14 @@ describe('changes from other devices', () => {
     expect(app.db.songs[1].name).toBe('稻香')
     el('editor').close(); await wait()
     expect([app.db.songs[1].name, applied().rows.length]).toEqual(['远端改', 1])
+  })
+  it('a new title from another device shows on the main background, but not over lyrics', async () => {
+    const text = () => el('screen').querySelector('.front').textContent
+    await apply([{ title: '远端标题', expect: '' }]); expect(text()).toBe('远端标题营会')
+    go(); lyric(0)
+    await apply([{ title: '再改', expect: '远端标题' }, { name: '新活动', expect: '营会' }])
+    expect([app.db.title, app.db.name, text()]).toEqual(['再改', '新活动', '一\n二'])
+    await apply([{ title: '过时的', expect: '不是现在的' }]); expect(app.db.title).toBe('再改')
   })
   it('nothing applies while a song spin runs', async () => {
     spin()

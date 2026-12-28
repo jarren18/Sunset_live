@@ -3,6 +3,7 @@ import { app, pages, redraw, toast, type View } from '../state/app.svelte'
 import { BASE_SONG } from '../shared/fields'
 import { commit, syncing, tell } from './cloud'
 import { song } from './library'
+import { DEFAULT_TITLE } from '../shared/slide'
 import { pin } from './scenes'
 import { finishMotion, paint, stopRolling } from './screen'
 
@@ -63,9 +64,10 @@ function follow(i: number) {
   if (!a) return
   const n = c[i + 1] || a, box = document.getElementById('body')!
   if (box.scrollHeight <= box.clientHeight) { a.scrollIntoView({ block: 'nearest' }); return } // phones: the page scrolls, not the tab content
-  const r = box.getBoundingClientRect(), m = 24, top = a.getBoundingClientRect().top, bot = n.getBoundingClientRect().bottom
+  const r = box.getBoundingClientRect(), m = 24, start = r.top + parseFloat(getComputedStyle(box).paddingTop) // below the bar
+  const top = a.getBoundingClientRect().top, bot = n.getBoundingClientRect().bottom
   const d = i === 0 ? -box.scrollTop // page 1: back to the top, with the song name and buttons
-    : bot > r.bottom - m ? Math.min(bot - r.bottom + m, top - r.top - m) : top < r.top + m ? top - r.top - m : 0
+    : bot > r.bottom - m ? Math.min(bot - r.bottom + m, top - start - m) : top < start + m ? top - start - m : 0
   if (d) box.scrollBy({ top: d, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
 }
 
@@ -73,10 +75,20 @@ function follow(i: number) {
 export function scene(i: number) { const n = app.scenes.length; app.db.theme = (i % n + n) % n; pin(); commit(); paint() }
 export function cycle() { app.db.cycle = !app.db.cycle; commit() }
 export function offFx() { app.db.motion = !app.db.motion; commit(); if (!app.db.motion) finishMotion() }
-// 应用到 LED in 画面.
+// The texts of the main background: the big title (empty = the default) and the small 活动名称. Saved for every device,
+// and on the LED at once if the main background is showing.
+export function setText(k: 'title' | 'name', text: string) {
+  let v = text.slice(0, 200) // the server's limit
+  if (k === 'title' && (!v.trim() || v === DEFAULT_TITLE)) v = ''
+  if ((app.db[k] ?? '') === v) return
+  app.db[k] = v
+  commit()
+  if (app.view.type === 'home') paint()
+}
+// 应用到 LED in 画面: the shape and the lyric size.
 export function applyStyle() {
   const v = (id: string) => (document.getElementById(id) as HTMLInputElement | HTMLSelectElement).value
-  Object.assign(app.db, { name: v('event'), ratio: +v('ratio'), size: Math.max(3, Math.min(22, +v('size') || 10)) })
+  Object.assign(app.db, { ratio: +v('ratio'), size: Math.max(3, Math.min(22, +v('size') || 10)) })
   pin(); commit(); paint()
 }
 export function addImages(input: HTMLInputElement) {

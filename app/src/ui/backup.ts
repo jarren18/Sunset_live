@@ -19,6 +19,7 @@ export async function importBackup(input: HTMLInputElement) {
     if (confirm('用备份中的 ' + data.songs.length + ' 首歌替换当前曲库和场次？请先导出原曲库。')) {
       if (data.cycle === undefined) { data.ratio = 2; data.theme = 0; data.cycle = false } // a file from before 逐首轮换
       if (data.songs.length === 32 && confirm('导入后补上这六首大颖歌曲？同名歌曲会保留原资料。')) addDior(data)
+      data.title ??= app.db.title ?? '' // a file from before the title could be edited: keep the current one
       app.db = data
       resetAll()
       toast('导入完成')

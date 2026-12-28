@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-12-27 — New look: glass panels on plain dark green
+
+- **The control page** has glass panels on plain #25342A, orange for the main buttons and mint for what is chosen or on the LED. All of it is in `app/src/theme.css`, which the LED page does not load: the LED looks exactly as before.
+- **The glass is easy to see:** panels are lighter at the top, with a lit edge and a shadow. The lyrics scroll under the button bar and the songs under 预备歌曲, which both blur what is behind them, so GO and the search are always in reach. The page being shown never ends up behind the bar. On phones nothing scrolls underneath, as before.
+- **现场:** larger lyric cards that say 正在投放 and 下一页, the song's buttons beside its name, and the shortcuts in one row.
+- **画面:** the fields are two by two, and 歌词字号 is a slider (still applied with 应用到 LED).
+- The status above the preview is in Chinese (主背景, 歌词 …). The dot in the top bar is mint when 云端已同步, otherwise orange.
+
+## 2026-12-27 — 预备歌曲 is one row, and the search understands more
+
+- **预备歌曲:** the ready song, GO, 揭晓 and 编辑 are in one row, and 「选歌不改变投影」 is gone, so the song list is longer. When the column is narrow the button says only GO. Key, BPM, lead and note show when hovering over the song's name (and in 现场 after GO, as before).
+- **Search:** several words can be typed (「01 找自己」, 「稻香 周杰伦」), and spaces inside names and full-width digits (０１) make no difference. Before, these found nothing.
+
+## 2026-12-27 — The background and screen buttons moved to the right
+
+- **One bar above the tab content:** ‹ 06 ›, 手动换景, 主背景 H, 纯背景, 撤回, 黑屏 and 结束画面 are in one row at the top of the right side, on every tab. It stays in place while the lyrics scroll.
+- **结束画面** moved from 现场 into this bar, so it can be used from every tab.
+- **The song list is longer:** it starts right under the LED preview.
+- **On phones** the bar stays between the preview and the songs.
+
+## 2026-12-27 — The main background's texts can be edited
+
+- **画面 → 主背景大字:** the big text on the main background, 夕阳清唱 by default. Emptying the field brings the default back.
+- **Both texts (主背景大字, and 主背景小字 · 活动名称) apply by themselves** one second after typing stops, or at once with Enter. They no longer need 应用到 LED, which now sets only the shape and the lyric size. Nothing is sent while a Chinese input method is still composing.
+- **They show on every device's LED** in about two seconds if the main background is on it. During a song nothing changes; the new text shows at the next 主背景.
+- **Database:** a new column, `libraries.title` (`migrations/0004_title.sql`), applied by the deploy. Devices still on the old version keep working and don't clear the title.
+- **导入 JSON:** a file from before this change keeps the current title.
+- **Fixed:** an edit made here in the moment changes from another device were being applied could wait for the next check instead of being sent at once.
+
 ## 2026-12-27 — Enter starts the chosen song
 
 - **Click a song in the list, then press Enter:** the same as GO　开始演唱. Pressing Enter again during the song does nothing until a song is clicked again, so it cannot restart by accident.

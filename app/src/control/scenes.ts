@@ -31,4 +31,4 @@ export function setUserScenes(list: typeof app.userSc) {
   } else if (app.db.theme >= app.scenes.length) { app.db.theme = 0; save() }
 }
 
-export const slide = (v: any) => renderSlide(v as View, { eventName: app.db.name, size: app.db.size, dark: darkScene(app.db.theme) })
+export const slide = (v: any) => renderSlide(v as View, { title: app.db.title, eventName: app.db.name, size: app.db.size, dark: darkScene(app.db.theme) })

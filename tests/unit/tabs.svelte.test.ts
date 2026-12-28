@@ -9,7 +9,7 @@ const { calls, stub } = vi.hoisted(() => {
   return { calls, stub: (...names: string[]) => Object.fromEntries(names.map(n => [n, (...a: unknown[]) => { calls.push([n, ...a]) }])) }
 })
 vi.mock('../../app/src/control/games', () => stub('menu', 'mood', 'catalog', 'turn', 'vote', 'winner', 'spin', 'stop', 'game'))
-vi.mock('../../app/src/control/show', () => stub('lyric', 'reveal', 'send', 'toggle', 'demo', 'scene', 'removeImage', 'addImages', 'applyStyle'))
+vi.mock('../../app/src/control/show', () => stub('lyric', 'reveal', 'send', 'toggle', 'demo', 'scene', 'removeImage', 'addImages', 'applyStyle', 'setText'))
 vi.mock('../../app/src/control/songs', () => stub('switchOn', 'del', 'reset', 'resetAll'))
 vi.mock('../../app/src/control/cloud', () => stub('loadTrash', 'restoreSong', 'restoreImage'))
 vi.mock('../../app/src/control/library', () => stub('addDior'))
@@ -82,6 +82,30 @@ describe('画面', () => {
     g[0].click(); (g[2].querySelector('.x') as HTMLElement).click()
     expect(calls).toEqual([['scene', 0], ['removeImage', 'ab'.repeat(32)]]) // ✕ does not also switch to the picture
   })
+  it('the two texts are saved 1 s after typing stops, at once with Enter or on leaving, and never while composing', () => {
+    vi.useFakeTimers()
+    open(3)
+    const t = q('#hometitle'), n = q('#event'), type = (el: any, v: string, isComposing = false) => { el.value = v; el.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing })) }
+    expect([t.value, n.value]).toEqual(['夕阳清唱', '营会'])
+    type(t, '星'); vi.advanceTimersByTime(900); type(t, '星空'); vi.advanceTimersByTime(900)
+    expect(calls).toEqual([])
+    vi.advanceTimersByTime(100); expect(calls).toEqual([['setText', 'title', '星空']])
+    calls.length = 0
+    type(n, 'yinghui', true); vi.advanceTimersByTime(5000); expect(calls).toEqual([])
+    n.value = '营会二'; n.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })); vi.advanceTimersByTime(1000)
+    type(n, '营会三'); n.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    type(t, '晚会'); redraw() // leaving the tab before the second is over
+    vi.advanceTimersByTime(5000)
+    expect(calls).toEqual([['setText', 'name', '营会二'], ['setText', 'name', '营会三'], ['setText', 'title', '晚会']])
+    vi.useRealTimers()
+  })
+  it('a text changed on another device shows in the field, unless it is being typed in', () => {
+    open(3)
+    const t = q('#hometitle')
+    app.db.title = '别处改的'; flushSync(); expect(t.value).toBe('别处改的')
+    t.focus(); t.value = '正在输入'; app.db.title = '又改了'; flushSync(); expect(t.value).toBe('正在输入')
+    t.blur(); expect(t.value).toBe('又改了')
+  })
   it('fields not applied yet survive a change of background or pictures', () => {
     open(3)
     q('#event').value = '新名字'
@@ -95,6 +119,16 @@ it('设置 counts the songs sung', () => {
   expect(q('p').textContent).toContain('已唱 1 首')
   button('开始新场次').click()
   expect(calls).toEqual([['reset']])
+})
+
+it('画面: the lyric size slider shows its value and is read by 应用到 LED', () => {
+  open(3)
+  const s = q('#size')
+  expect([s.type, s.value, s.parentElement.textContent]).toEqual(['range', '10', '歌词字号 · 屏宽的 10%（长句自动缩小）'])
+  s.value = '12.5'; s.dispatchEvent(new Event('input', { bubbles: true })); flushSync()
+  expect(s.parentElement.textContent).toContain('12.5%')
+  button('应用到 LED').click()
+  expect([calls, q('#size').value]).toEqual([[['applyStyle']], '12.5'])
 })
 
 it('nothing shows until the library has loaded; 现场 is not mounted again by a redraw', () => {

@@ -42,6 +42,12 @@ describe('renderSlide', () => {
   test('produces the same LED markup as before for every slide type', () => {
     for (const { options, html } of legacy.slides) expect(legacy.views.map(v => renderSlide(v as View, options))).toEqual(html)
   })
+  test('the home screen shows the title and the event name, 夕阳清唱 by default', () => {
+    const home = (title?: string) => renderSlide({ type: 'home' }, { title, eventName: '营会', size: 10, dark: false })
+    expect(home()).toContain('<h1 class="fit">夕阳清唱</h1><div class="meta fit">营会</div>')
+    expect(home('')).toBe(home())
+    expect(home('星空 <b>')).toContain('<h1 class="fit">星空 &lt;b&gt;</h1>')
+  })
   test('escapes song names and event names', () => {
     const html = renderSlide({ type: 'title', s: { name: '<img src=x onerror=alert(1)>' } }, { eventName: '', size: 10, dark: false })
     expect(html).not.toContain('<img')

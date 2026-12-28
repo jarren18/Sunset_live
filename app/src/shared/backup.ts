@@ -3,6 +3,7 @@ import { BASE_SONG, CATS } from './fields'
 
 export function validBackup(d: any, sceneCount: number): boolean {
   if (d?.version !== 1 || !Array.isArray(d.songs) || !Array.isArray(d.played) || typeof d.name !== 'string') return false
+  if (d.title !== undefined && typeof d.title !== 'string') return false // files from before the title could be edited have none
   if (!Number.isInteger(d.theme) || d.theme < 0 || d.theme >= sceneCount || ![0, 1, 2].includes(d.ratio)) return false
   if (typeof d.size !== 'number' || !(d.size >= 3 && d.size <= 22)) return false
   const seen = new Set<number>(), base = BASE_SONG as Record<string, unknown>

@@ -31,7 +31,8 @@ describe('song list', () => {
 
   it('shows the ready song and the songs switched on, as before', () => {
     expect(q('#ready h3').textContent).toBe('02　稻香')
-    expect(q('#ready p').textContent).toBe('C · 82 BPM · 小明')
+    expect(q('#ready h3').title).toBe('稻香\nC · 82 BPM · 小明')
+    expect(aside.textContent).not.toContain('选歌不改变投影')
     expect([...aside.querySelectorAll('#ready button')].map(b => b.textContent)).toEqual(['GO　开始演唱', '揭晓', '编辑'])
     expect(rows()).toEqual(['01找自己待补', '02稻香3 *', '03微笑已唱 · 待补'])
     expect((q('#pool button') as HTMLElement).className).toBe('song ')
@@ -44,6 +45,14 @@ describe('song list', () => {
     expect(rows()).toEqual(['01找自己待补'])
     app.search = 'zzz'; flushSync()
     expect(q('#pool').textContent).toBe('没有可用歌曲')
+  })
+
+  it('search takes several words, and ignores spaces in names, capitals and full-width characters', () => {
+    app.db.songs[0].name = 'Proud of Myself'; app.db.songs[0].artist = '陶喆'
+    const find = (t: string) => { app.search = t; flushSync(); return rows().map(r => r!.slice(0, 2)) }
+    for (const t of ['01 Proud of Myself', 'proudofmyself', 'PROUD', 'myself 陶喆', '０１', '０１　proud', ' 陶喆 ']) expect(find(t), t).toEqual(['01'])
+    expect(find('稻香 陶喆')).toEqual([])
+    expect(find('  ')).toEqual(['01', '02', '03'])
   })
 
   it('typing in the search box filters straight away', () => {
@@ -78,7 +87,7 @@ describe('song list', () => {
     flushSync()
     expect(rows()).toEqual(['01找自己（新版）已唱 · 2', '02稻香3', '04夏天的风待补 *'])
     expect(q('#ready h3').textContent).toBe('04　夏天的风')
-    expect(q('#ready p').textContent).toBe('')
+    expect(q('#ready h3').title).toBe('夏天的风')
   })
 
   it('empty until the library has loaded; 选择下方歌曲 when no song is ready', () => {

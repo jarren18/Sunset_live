@@ -1,6 +1,7 @@
 // Entry point of the control page: the styles, the components, then the library, the LED link, the shortcuts and the
 // cloud. Shared state is in state/, what the buttons do in control/, the components in ui/.
 import './styles.css'
+import './theme.css'
 import { mount } from 'svelte'
 import { app, plain, redraw } from './state/app.svelte'
 import { splitPages } from './shared/lyrics'
@@ -18,6 +19,7 @@ import TopBar from './ui/TopBar.svelte'
 import Toast from './ui/Toast.svelte'
 import Songs from './ui/Songs.svelte'
 import Stage from './ui/Stage.svelte'
+import Bar from './ui/Bar.svelte'
 import Body from './ui/Body.svelte'
 
 app.db = pack().data
@@ -28,6 +30,7 @@ mount(TopBar, { target: document.querySelector('header')! })
 mount(Toast, { target: document.getElementById('toast')! })
 mount(Songs, { target: document.querySelector('aside')! })
 mount(Stage, { target: document.querySelector('main')!, anchor: document.querySelector('aside')! })
+mount(Bar, { target: document.getElementById('right')!, anchor: document.getElementById('body')! })
 mount(Body, { target: document.getElementById('body')! })
 
 async function start() {

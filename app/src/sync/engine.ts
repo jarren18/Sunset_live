@@ -25,6 +25,11 @@ export interface Port {
 
 type Obj = Record<string, any>
 interface Shadow { v: number; no: number; h: string | null; d: 0 | 1 }
+// The texts of the main background: the big one (empty = the default) and the small one (活动名称). `textS` is what the
+// server had, as `shadow` is for songs. A device that last synced before the title existed knew it as empty.
+const TEXTS = ['name', 'title'] as const
+type Texts = Record<(typeof TEXTS)[number], string>
+
 interface Img { id: string; name: string; w: number; h: number; dark: number }
 
 const POLL = 10000 // check interval while the live connection is down
@@ -48,8 +53,8 @@ export function syncEngine(self: Port, deps: EngineDeps = globalDeps()): void {
   const WS = deps.WebSocket
 
   let api = '', cloud: { lib: string; key: string } | null = null, cursor = '0:', shadow: Record<string, Shadow> = {}
-  let nameS: string | null = null, fileH: Record<string, string> = {}, checked = false, pending = false
-  let local: { name: string; songs: Obj[] } | null = null, visible = true, busy = false, again = false
+  let textS: Texts | null = null, fileH: Record<string, string> = {}, checked = false, pending = false
+  let local: { name: string; title: string; songs: Obj[] } | null = null, visible = true, busy = false, again = false
   let timer: any = 0, notBefore = 0, fails = 0, dead = false, waiting: { ops: Obj[]; more: boolean } | null = null
   let bad: Record<string, string> = {}
   let ws: WebSocket | null = null, live = false, liveFails = 0, liveT: any = 0, lastPong = 0, lastPing = 0, lastPull = 0
@@ -76,10 +81,14 @@ export function syncEngine(self: Port, deps: EngineDeps = globalDeps()): void {
     return out
   }
 
+  const localOf = (l: any) => ({ ...l, title: l.title ?? '' })
+  const texts = (o: any): Texts => ({ name: o.name, title: o.title ?? '' })
+  const edited = () => TEXTS.filter(k => local![k] !== textS?.[k])
+
   // Pictures still downloading don't count as busy: the songs are already synced, and pictures appear as they arrive.
   // Uploads and deletes waiting to be sent do count (in n), and a failed download shows as offline until it is retried.
   function status() {
-    const n = (local && cloud ? diff().length + (local.name !== nameS ? 1 : 0) : 0) + imgs.up.length + imgs.del.length
+    const n = (local && cloud ? diff().length + edited().length : 0) + imgs.up.length + imgs.del.length
     self.postMessage({ t: 'status', s: dead ? 'auth' : fails || imgFails ? 'offline' : busy || n || !cloud ? 'busy' : 'ok', n, bad: Object.keys(bad).length })
   }
 
@@ -117,15 +126,15 @@ export function syncEngine(self: Port, deps: EngineDeps = globalDeps()): void {
         let x = await call('/api/site', {})
         if (!x.id) {
           sent = local.songs.slice(0, BATCH).map(s => ({ uid: s.uid, base: 0, no: s.id, h: songHash(s), ...pick(s) }))
-          x = await call('/api/site', { create: 1, name: local.name, songs: sent.map(({ h, ...c }) => c) })
+          x = await call('/api/site', { create: 1, name: local.name, title: local.title, songs: sent.map(({ h, ...c }) => c) })
         }
         checked = true
         if (x.id !== cloud?.lib) {
-          cloud = { lib: x.id, key: x.key }; shadow = {}; cursor = '0:'; nameS = null; pending = true; hang()
+          cloud = { lib: x.id, key: x.key }; shadow = {}; cursor = '0:'; textS = null; pending = true; hang()
           imgs = { rev: -1, list: imgs.list.filter(i => imgs.up.some(u => u.id === i.id)), up: imgs.up, del: [] }
           self.postMessage({ t: 'cloud', cloud })
         }
-        if (x.applied) { r = x; nameS = local.name; pending = false } else sent = []
+        if (x.applied) { r = x; textS = texts(local); pending = false } else sent = []
       }
       connect()
       if (!r) {
@@ -135,9 +144,9 @@ export function syncEngine(self: Port, deps: EngineDeps = globalDeps()): void {
           if (sent.length >= BATCH || size + n > BYTES) break
           sent.push(c); size += n
         }
-        const name = !pending && local.name !== nameS ? local.name : undefined
-        r = await call('/api/sync', { lib: cloud!.lib, cursor, name, dev, changes: sent.map(({ h, ...c }) => c) })
-        if (name !== undefined) nameS = r.lib.name
+        const text = pending ? {} : Object.fromEntries(edited().map(k => [k, local![k]]))
+        r = await call('/api/sync', { lib: cloud!.lib, cursor, ...text, dev, changes: sent.map(({ h, ...c }) => c) })
+        if (Object.keys(text).length) textS = { ...textS ?? texts(r.lib), ...Object.fromEntries(Object.keys(text).map(k => [k, texts(r.lib)[k as keyof Texts]])) }
       }
       const mine = new Map(sent.map(c => [c.uid, c])), done = new Set<string>()
       for (const a of r.applied) {
@@ -188,10 +197,9 @@ export function syncEngine(self: Port, deps: EngineDeps = globalDeps()): void {
         if (clean) ops.push({ uid: row.uid, expect: h, row })
         else if (!o) ops.push(row.deleted ? { uid: row.uid, expect: h, row, rekey: 1 } : { uid: row.uid, expect: h, row, copy: pick(s) })
       }
-      if (r.lib.name !== nameS) {
-        if (nameS === null || local.name === nameS) ops.push({ name: r.lib.name, expect: local.name })
-        nameS = r.lib.name
-      }
+      const now = texts(r.lib)
+      for (const k of TEXTS) if (now[k] !== textS?.[k] && (!textS || local[k] === textS[k]) && now[k] !== local[k]) ops.push({ [k]: now[k], expect: local[k] })
+      textS = now
       cursor = r.cursor; fails = 0; notBefore = 0; lastPull = Date.now()
       if (!r.more) pending = false
       const more = r.more || (!pending && diff().length > 0) || again
@@ -372,17 +380,17 @@ export function syncEngine(self: Port, deps: EngineDeps = globalDeps()): void {
     }
   }
 
-  function persist() { self.postMessage({ t: 'persist', sync: { cloud, cursor, shadow, name: nameS, join: pending, imgs } }) }
+  function persist() { self.postMessage({ t: 'persist', sync: { cloud, cursor, shadow, ...textS ?? { name: null }, join: pending, imgs } }) }
 
   self.onmessage = e => {
     const m = e.data
     if (m.t === 'init') {
-      api = m.api.replace(/\/$/, ''); cloud = m.cloud; fileH = m.fileH || {}; local = m.local
+      api = m.api.replace(/\/$/, ''); cloud = m.cloud; fileH = m.fileH || {}; local = localOf(m.local)
       if (m.sync && m.sync.cloud?.lib === cloud?.lib) {
-        cursor = m.sync.cursor || '0:'; shadow = m.sync.shadow || {}; nameS = m.sync.name ?? null
+        cursor = m.sync.cursor || '0:'; shadow = m.sync.shadow || {}; textS = m.sync.name == null ? null : texts(m.sync)
         if (m.sync.imgs) imgs = m.sync.imgs
       }
-      pending = !!m.sync?.join || (!!cloud && !Object.keys(shadow).length && nameS === null)
+      pending = !!m.sync?.join || (!!cloud && !Object.keys(shadow).length && !textS)
       showImages(); schedule(0)
     }
     if (m.t === 'addImage') addImage(m)
@@ -391,10 +399,10 @@ export function syncEngine(self: Port, deps: EngineDeps = globalDeps()): void {
     if (m.t === 'restoreSong') restore('song', { uid: m.uid })
     if (m.t === 'restoreImage') restore('image', { id: m.id })
     if (m.t === 'local') {
-      local = m.local
+      local = localOf(m.local)
       for (const uid in bad) if (!local!.songs.some(s => s.uid === uid && songHash(s) === bad[uid])) delete bad[uid]
       status()
-      if (!cloud || diff().length || local!.name !== nameS) schedule(200) // nothing shared changed: no request
+      if (!cloud || diff().length || edited().length) schedule(200) // nothing shared changed: no request
     }
     if (m.t === 'visible') { visible = m.v; if (visible) { schedule(0); connect() } }
     if (m.t === 'poke') { if (dead && m.retry) dead = false; schedule(0); connect() }
@@ -402,10 +410,10 @@ export function syncEngine(self: Port, deps: EngineDeps = globalDeps()): void {
       const ok = new Set(m.ok)
       for (const r of m.rows || []) keep(r)
       for (const o of waiting?.ops || []) if (o.row && ok.has(o.uid)) keep(o.row); else if (o.renumber && shadow[o.uid]) shadow[o.uid].no = o.renumber
-      local = m.local
+      local = localOf(m.local)
       const more = waiting?.more
       waiting = null; persist(); status()
-      if (more || again) schedule(0)
+      if (more || again || diff().length || edited().length) schedule(0) // also what was edited here while the changes waited
     }
   }
 
